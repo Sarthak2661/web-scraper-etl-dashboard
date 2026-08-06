@@ -9,7 +9,7 @@ expression _Measures =
 
 	annotation PBI_ResultType = Table
 
-expression PowerBIExportPath = "C:\Users\sarth\Documents\Python Projects\SkillSync\powerbi\export" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+expression PowerBIExportPath = "powerbi\export" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
 	lineageTag: c9028fc2-c94f-4868-a9c3-6b10d234a94a
 
 	annotation PBI_ResultType = Text

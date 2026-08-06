@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from src.config.settings import settings
+from src.ingestion.base import SourceConnector
 from src.ingestion.course_sources import (
     CompositeCourseSource,
     MicrosoftLearnCourseSource,
@@ -42,8 +45,8 @@ def run_pipeline() -> dict[str, str]:
         run_id,
     )
     warehouse_status = load_postgres_if_enabled(
-        clean_jobs_path=transformed["clean_jobs"],
-        clean_courses_path=transformed["clean_courses"],
+        clean_jobs_path=quality["validated_jobs"],
+        clean_courses_path=quality["validated_courses"],
         skill_gap_path=transformed["skill_gap_summary"],
         skill_trend_path=transformed["skill_trend_history"],
         certification_path=transformed["certification_recommendations"],
@@ -62,6 +65,9 @@ def run_pipeline() -> dict[str, str]:
         "skill_trend_history": transformed["skill_trend_history"],
         "certification_recommendations": transformed["certification_recommendations"],
         "quality_summary": quality["quality_summary"],
+        "quality_gate": quality["quality_gate"],
+        "quarantined_jobs": quality["quarantined_jobs"],
+        "quarantined_courses": quality["quarantined_courses"],
         "postgres": warehouse_status,
     }
     write_run_log_from_paths(
@@ -71,108 +77,160 @@ def run_pipeline() -> dict[str, str]:
         skill_gap_path=transformed["skill_gap_summary"],
         skill_trend_path=transformed["skill_trend_history"],
         warehouse_status=warehouse_status,
+        quality_gate_status=quality["quality_gate"],
     )
     return outputs
 
 
-def get_job_source():
-    mode = settings.job_source_mode.strip().lower()
-    if mode == "seed":
-        return SeedJobPostingSource()
-    if mode in {"curated", "curated_data", "portfolio"}:
-        return CompositeJobSource([CuratedDataJobsSource(), CuratedTechnologyJobsSource()])
-    if mode in {"startup", "startup_data"}:
-        return StartupDataJobsSource()
-    if mode in {"enterprise", "enterprise_analytics"}:
-        return EnterpriseAnalyticsJobsSource()
-    if mode in {"adzuna", "adzuna_jobs"}:
-        return AdzunaJobsSource()
-    if mode in {"arbeitnow", "arbeitnow_jobs"}:
-        return ArbeitnowJobsSource()
-    if mode in {"remotive", "remotive_jobs"}:
-        return RemotiveJobsSource()
-    if mode in {"hn", "hackernews", "hackernews_who_is_hiring"}:
-        return HackerNewsWhoIsHiringSource()
-    if mode in {"job_apis", "official_apis", "api_jobs"}:
-        return CompositeJobSource(
-            [
-                AdzunaJobsSource(),
-                ArbeitnowJobsSource(),
-                RemotiveJobsSource(),
-                HackerNewsWhoIsHiringSource(),
-            ]
-        )
-    if mode in {"all", "all_demo", "portfolio_all", "five_sources"}:
-        return CompositeJobSource(
-            [
-                CuratedDataJobsSource(),
-                CuratedTechnologyJobsSource(),
-                StartupDataJobsSource(),
-                EnterpriseAnalyticsJobsSource(),
-                AdzunaJobsSource(),
-                ArbeitnowJobsSource(),
-                RemotiveJobsSource(),
-                HackerNewsWhoIsHiringSource(),
-            ]
-        )
-    raise ValueError(
-        f"Unsupported job source mode '{settings.job_source_mode}'. "
-        "Use 'seed', 'curated', 'startup', 'enterprise', 'adzuna', 'arbeitnow', 'remotive', 'hn', 'job_apis', or 'all'."
+SourceFactory = Callable[[], SourceConnector]
+
+
+def _curated_jobs() -> SourceConnector:
+    return CompositeJobSource([CuratedDataJobsSource(), CuratedTechnologyJobsSource()])
+
+
+def _official_job_apis() -> SourceConnector:
+    return CompositeJobSource(
+        [
+            AdzunaJobsSource(),
+            ArbeitnowJobsSource(),
+            RemotiveJobsSource(),
+            HackerNewsWhoIsHiringSource(),
+        ]
     )
 
 
-def get_course_source():
-    mode = settings.course_source_mode.strip().lower()
-    if mode == "seed":
-        return SeedCourseListingSource()
-    if mode in {"open", "open_catalog", "curated_open"}:
-        return OpenCourseCatalogSource()
-    if mode in {"vendor", "vendor_docs"}:
-        return VendorDocsCourseSource()
-    if mode in {"university", "university_open"}:
-        return UniversityOpenCourseSource()
-    if mode in {"youtube", "youtube_learning"}:
-        return YouTubeLearningSource()
-    if mode in {"freecodecamp", "freecodecamp_curriculum"}:
-        return FreeCodeCampCurriculumSource()
-    if mode in {"github_learning", "github_learning_paths", "roadmaps"}:
-        return GitHubLearningPathSource()
-    if mode in {"hybrid", "portfolio", "multi"}:
-        return CompositeCourseSource(
-            [
-                SeedCourseListingSource(),
-                OpenCourseCatalogSource(),
-                VendorDocsCourseSource(),
-                UniversityOpenCourseSource(),
-                OfficialLearningCatalogSource(),
-            ]
-        )
-    if mode in {"all", "all_demo", "portfolio_all", "five_sources"}:
-        return CompositeCourseSource(
-            [
-                YouTubeLearningSource(),
-                OpenCourseCatalogSource(),
-                OfficialLearningCatalogSource(),
-                VendorDocsCourseSource(),
-                UniversityOpenCourseSource(),
-                MicrosoftLearnCourseSource(),
-                FreeCodeCampCurriculumSource(),
-                GitHubLearningPathSource(),
-            ]
-        )
-    if mode in {"official_live", "live_learning"}:
-        return CompositeCourseSource(
-            [MicrosoftLearnCourseSource(), FreeCodeCampCurriculumSource(), GitHubLearningPathSource()]
-        )
-    if mode in {"microsoft_open", "microsoft_hybrid"}:
-        return CompositeCourseSource([MicrosoftLearnCourseSource(), OpenCourseCatalogSource()])
-    if mode in {"microsoft", "microsoft_learn", "learn"}:
-        return MicrosoftLearnCourseSource()
-    raise ValueError(
-        f"Unsupported course source mode '{settings.course_source_mode}'. "
-        "Use 'seed', 'open_catalog', 'vendor_docs', 'university_open', 'youtube', 'freecodecamp', "
-        "'github_learning', 'hybrid', 'microsoft', 'microsoft_open', 'official_live', or 'all'."
+def _all_job_sources() -> SourceConnector:
+    return CompositeJobSource(
+        [
+            CuratedDataJobsSource(),
+            CuratedTechnologyJobsSource(),
+            StartupDataJobsSource(),
+            EnterpriseAnalyticsJobsSource(),
+            AdzunaJobsSource(),
+            ArbeitnowJobsSource(),
+            RemotiveJobsSource(),
+            HackerNewsWhoIsHiringSource(),
+        ]
     )
+
+
+JOB_SOURCE_REGISTRY: dict[str, SourceFactory] = {
+    "seed": SeedJobPostingSource,
+    "curated": _curated_jobs,
+    "curated_data": _curated_jobs,
+    "portfolio": _curated_jobs,
+    "startup": StartupDataJobsSource,
+    "startup_data": StartupDataJobsSource,
+    "enterprise": EnterpriseAnalyticsJobsSource,
+    "enterprise_analytics": EnterpriseAnalyticsJobsSource,
+    "adzuna": AdzunaJobsSource,
+    "adzuna_jobs": AdzunaJobsSource,
+    "arbeitnow": ArbeitnowJobsSource,
+    "arbeitnow_jobs": ArbeitnowJobsSource,
+    "remotive": RemotiveJobsSource,
+    "remotive_jobs": RemotiveJobsSource,
+    "hn": HackerNewsWhoIsHiringSource,
+    "hackernews": HackerNewsWhoIsHiringSource,
+    "hackernews_who_is_hiring": HackerNewsWhoIsHiringSource,
+    "job_apis": _official_job_apis,
+    "official_apis": _official_job_apis,
+    "api_jobs": _official_job_apis,
+    "all": _all_job_sources,
+    "all_demo": _all_job_sources,
+    "portfolio_all": _all_job_sources,
+    "five_sources": _all_job_sources,
+}
+
+
+def _hybrid_courses() -> SourceConnector:
+    return CompositeCourseSource(
+        [
+            SeedCourseListingSource(),
+            OpenCourseCatalogSource(),
+            VendorDocsCourseSource(),
+            UniversityOpenCourseSource(),
+            OfficialLearningCatalogSource(),
+        ]
+    )
+
+
+def _all_course_sources() -> SourceConnector:
+    return CompositeCourseSource(
+        [
+            YouTubeLearningSource(),
+            OpenCourseCatalogSource(),
+            OfficialLearningCatalogSource(),
+            VendorDocsCourseSource(),
+            UniversityOpenCourseSource(),
+            MicrosoftLearnCourseSource(),
+            FreeCodeCampCurriculumSource(),
+            GitHubLearningPathSource(),
+        ]
+    )
+
+
+def _official_live_courses() -> SourceConnector:
+    return CompositeCourseSource(
+        [MicrosoftLearnCourseSource(), FreeCodeCampCurriculumSource(), GitHubLearningPathSource()]
+    )
+
+
+def _microsoft_open_courses() -> SourceConnector:
+    return CompositeCourseSource([MicrosoftLearnCourseSource(), OpenCourseCatalogSource()])
+
+
+COURSE_SOURCE_REGISTRY: dict[str, SourceFactory] = {
+    "seed": SeedCourseListingSource,
+    "open": OpenCourseCatalogSource,
+    "open_catalog": OpenCourseCatalogSource,
+    "curated_open": OpenCourseCatalogSource,
+    "vendor": VendorDocsCourseSource,
+    "vendor_docs": VendorDocsCourseSource,
+    "university": UniversityOpenCourseSource,
+    "university_open": UniversityOpenCourseSource,
+    "youtube": YouTubeLearningSource,
+    "youtube_learning": YouTubeLearningSource,
+    "freecodecamp": FreeCodeCampCurriculumSource,
+    "freecodecamp_curriculum": FreeCodeCampCurriculumSource,
+    "github_learning": GitHubLearningPathSource,
+    "github_learning_paths": GitHubLearningPathSource,
+    "roadmaps": GitHubLearningPathSource,
+    "hybrid": _hybrid_courses,
+    "portfolio": _hybrid_courses,
+    "multi": _hybrid_courses,
+    "all": _all_course_sources,
+    "all_demo": _all_course_sources,
+    "portfolio_all": _all_course_sources,
+    "five_sources": _all_course_sources,
+    "official_live": _official_live_courses,
+    "live_learning": _official_live_courses,
+    "microsoft_open": _microsoft_open_courses,
+    "microsoft_hybrid": _microsoft_open_courses,
+    "microsoft": MicrosoftLearnCourseSource,
+    "microsoft_learn": MicrosoftLearnCourseSource,
+    "learn": MicrosoftLearnCourseSource,
+}
+
+
+def _get_source(mode: str, registry: dict[str, SourceFactory], source_type: str) -> SourceConnector:
+    normalized_mode = mode.strip().lower()
+    try:
+        factory = registry[normalized_mode]
+    except KeyError as error:
+        supported_modes = ", ".join(sorted(registry))
+        raise ValueError(
+            f"Unsupported {source_type} source mode '{mode}'. Use one of: {supported_modes}."
+        ) from error
+    return factory()
+
+
+def get_job_source() -> SourceConnector:
+    return _get_source(settings.job_source_mode, JOB_SOURCE_REGISTRY, "job")
+
+
+def get_course_source() -> SourceConnector:
+    return _get_source(settings.course_source_mode, COURSE_SOURCE_REGISTRY, "course")
 
 
 def main() -> None:

@@ -2,11 +2,11 @@ export function integer(value: number | null | undefined): string {
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value ?? 0);
 }
 
-export function currency(value: number | null | undefined): string {
+export function currency(value: number | null | undefined, currencyCode = "USD"): string {
   if (!value) return "Not available";
   return new Intl.NumberFormat("en-US", {
     style: "currency",
-    currency: "USD",
+    currency: currencyCode || "USD",
     maximumFractionDigits: 0,
   }).format(value);
 }

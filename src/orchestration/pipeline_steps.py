@@ -12,7 +12,7 @@ import requests
 from src.analytics.certifications import build_certification_recommendations
 from src.analytics.powerbi import export_powerbi_model
 from src.config.settings import settings
-from src.etl.io import run_timestamp, save_dataframe, save_raw_records
+from src.etl.io import append_dataframe, run_timestamp, save_dataframe, save_raw_records
 from src.etl.transform import (
     build_skill_gap_summary,
     build_skill_trend_history,
@@ -21,6 +21,7 @@ from src.etl.transform import (
 )
 from src.ingestion.base import RawRecord, SourceFetchStatus, fetch_with_status
 from src.quality.checks import summarize_quality
+from src.quality.gate import blocking_quality_checks, split_invalid_rows
 from src.warehouse.postgres import load_pipeline_outputs
 
 
@@ -67,7 +68,7 @@ def _append_source_run_log(run_id: str, statuses: list[SourceFetchStatus]) -> Pa
         rows.append(row)
 
     if rows:
-        pd.DataFrame(rows).to_csv(path, mode="a", header=not path.exists(), index=False)
+        append_dataframe(pd.DataFrame(rows), path)
     return path
 
 def transform_raw_records(raw_jobs_path: str, raw_courses_path: str, run_id: str) -> dict[str, str]:
@@ -101,8 +102,42 @@ def run_quality_checks(clean_jobs_path: str, clean_courses_path: str, skill_gap_
     courses_df = pd.read_csv(clean_courses_path)
     skill_gap_df = pd.read_csv(skill_gap_path)
     quality_df = summarize_quality(jobs_df, courses_df, skill_gap_df)
+    valid_jobs, quarantined_jobs, valid_courses, quarantined_courses = split_invalid_rows(
+        jobs_df,
+        courses_df,
+    )
     quality_path = save_dataframe(quality_df, "quality_summary", run_id)
-    return {"run_id": run_id, "quality_summary": str(quality_path)}
+    valid_jobs_path = save_dataframe(valid_jobs, "job_postings_validated", run_id)
+    valid_courses_path = save_dataframe(valid_courses, "course_listings_validated", run_id)
+    quarantined_jobs_path = save_dataframe(quarantined_jobs, "job_postings_quarantine", run_id)
+    quarantined_courses_path = save_dataframe(
+        quarantined_courses,
+        "course_listings_quarantine",
+        run_id,
+    )
+    gate_status = quality_gate_status(quality_df)
+    return {
+        "run_id": run_id,
+        "quality_summary": str(quality_path),
+        "quality_gate": gate_status,
+        "validated_jobs": str(valid_jobs_path),
+        "validated_courses": str(valid_courses_path),
+        "quarantined_jobs": str(quarantined_jobs_path),
+        "quarantined_courses": str(quarantined_courses_path),
+        "quarantined_job_records": str(len(quarantined_jobs)),
+        "quarantined_course_records": str(len(quarantined_courses)),
+    }
+
+
+def quality_gate_status(quality_df: pd.DataFrame) -> str:
+    if not settings.quality_gate_enabled:
+        return "disabled"
+    blocking = blocking_quality_checks(
+        quality_df,
+        statuses=settings.quality_gate_statuses,
+        severities=settings.quality_gate_severities,
+    )
+    return "blocked" if not blocking.empty else "passed"
 
 
 def export_powerbi_files() -> dict[str, str]:
@@ -121,6 +156,10 @@ def load_postgres_if_enabled(
     if not settings.load_to_postgres:
         return "skipped"
 
+    quality_df = pd.read_csv(quality_path)
+    if quality_gate_status(quality_df) == "blocked":
+        return "blocked_quality_gate"
+
     load_pipeline_outputs(
         run_id=run_id,
         jobs_df=pd.read_csv(clean_jobs_path),
@@ -128,7 +167,7 @@ def load_postgres_if_enabled(
         skill_gap_df=pd.read_csv(skill_gap_path),
         skill_trend_df=pd.read_csv(skill_trend_path),
         certification_df=pd.read_csv(certification_path),
-        quality_df=pd.read_csv(quality_path),
+        quality_df=quality_df,
     )
     return "loaded"
 
@@ -140,6 +179,7 @@ def write_run_log_from_paths(
     skill_gap_path: str,
     skill_trend_path: str,
     warehouse_status: str,
+    quality_gate_status: str = "unknown",
 ) -> None:
     log_dir = Path("logs")
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -159,8 +199,9 @@ def write_run_log_from_paths(
         "trend_rows": len(skill_trend_df),
         "top_opportunity_skill": skill_gap_df.iloc[0]["skill"] if not skill_gap_df.empty else None,
         "postgres": warehouse_status,
+        "quality_gate": quality_gate_status,
     }
-    pd.DataFrame([row]).to_csv(path, mode="a", header=not path.exists(), index=False)
+    append_dataframe(pd.DataFrame([row]), path)
 
 
 def read_raw_records(path: str | Path) -> list[RawRecord]:

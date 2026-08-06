@@ -1,6 +1,8 @@
 # Power BI Star Schema
 
-Run `python pipeline.py`, then `python export_powerbi.py`. The report reads the CSV files in `powerbi/export`.
+The report reads the CSV contract in `powerbi/export`. `MARKET_INTEL_POWERBI_EXPORT_SOURCE=dbt`
+exports the tested dbt model and is the canonical warehouse path. The default `processed` mode is
+an offline fallback for a reviewer who does not have PostgreSQL running.
 
 Use the three facts, five dimensions, and three marts as the reporting model. fact_jobs and fact_courses remain available for drill-through detail.
 
@@ -9,7 +11,9 @@ Use the three facts, five dimensions, and three marts as the reporting model. fa
 
 Open `powerbi/SkillSync.pbip` in Power BI Desktop. The project includes the semantic model, relationships, DAX measures, theme, and five report pages in source-control-friendly files.
 
-The CSV folder is controlled by the `PowerBIExportPath` Power Query parameter. On a new machine:
+The committed parameter is the neutral placeholder `powerbi\export`; it does not contain a
+developer machine path. Power Query cannot derive the PBIP file's directory automatically, so on
+a new machine:
 
 1. Open **Transform data -> Manage parameters**.
 2. Set `PowerBIExportPath` to the cloned repository's `powerbi/export` folder.

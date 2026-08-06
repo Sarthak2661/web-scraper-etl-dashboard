@@ -2,7 +2,7 @@ import { BookOpenCheck, BriefcaseBusiness, Database, RadioTower } from "lucide-r
 import { MetricCard, PageHeader, Panel } from "@/components/ui";
 import { apiGetSafe } from "@/lib/api";
 import { labelClass } from "@/lib/format";
-import { readRoleFamily, readScope, scopeQuery } from "@/lib/scope";
+import { readJobFilters, readRoleFamily, readScope, scopeQuery, type DashboardSearchParams } from "@/lib/scope";
 import type { Source } from "@/lib/types";
 
 const catalog = [
@@ -24,10 +24,11 @@ const catalog = [
   ["Certifications", "AWS / Microsoft / Google Cloud / Linux Foundation / HashiCorp / Red Hat / Cisco", "Maintained local catalog", "curated_demo", "Manual refresh"],
 ];
 
-export default async function SourcesPage({ searchParams }: { searchParams: Promise<{ scope?: string; role?: string }> }) {
+export default async function SourcesPage({ searchParams }: { searchParams: DashboardSearchParams }) {
   const roleFamily = await readRoleFamily(searchParams);
   const scope = await readScope(searchParams);
-  const sources = await apiGetSafe<Source[]>(`/sources?${scopeQuery(scope, roleFamily)}`, []);
+  const jobFilters = await readJobFilters(searchParams);
+  const sources = await apiGetSafe<Source[]>(`/sources?${scopeQuery(scope, roleFamily, jobFilters)}`, []);
   const jobRecords = sources.filter((item) => item.dataset === "jobs").reduce((sum, item) => sum + item.record_count, 0);
   const courseRecords = sources.filter((item) => item.dataset === "courses").reduce((sum, item) => sum + item.record_count, 0);
   const verified = sources.filter((item) => item.source_confidence === "live_verified").length;

@@ -57,11 +57,15 @@ export type Job = {
   title: string;
   company: string;
   location: string;
+  country_code: string;
+  country: string;
+  city: string;
   role_category: string;
   role_family: string;
   remote_type: string;
   salary_min?: number | null;
   salary_max?: number | null;
+  salary_currency?: string | null;
   skills: string;
   url: string;
 };
@@ -197,6 +201,25 @@ export type SkillProfile = {
   course_count: number;
   sample_jobs: Job[];
   sample_courses: Course[];
+};
+
+export type JobFacets = {
+  countries: Array<{
+    country_code: string;
+    country: string;
+    currency: string;
+    job_count: number;
+    salary_records: number;
+    salary_min?: number | null;
+    salary_max?: number | null;
+    cities: Array<{ city: string; job_count: number }>;
+  }>;
+  locations: Array<{ location: string; job_count: number }>;
+  salary_min?: number | null;
+  salary_max?: number | null;
+  salary_records: number;
+  salary_currency: string;
+  salary_note: string;
 };
 
 

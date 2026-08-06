@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 import pandas as pd
 
 from src.analytics.source_confidence import SOURCE_CONFIDENCE_LABELS
+from src.domain.locations import salary_range_is_valid
 
 
 TRUSTED_JOB_DOMAINS = {
@@ -101,7 +102,11 @@ def _missing_required(df: pd.DataFrame, dataset: str, columns: list[str]) -> dic
     if df.empty:
         return _result(dataset, "required_fields_present", "warning", "high", 0, 0, "Dataset is empty.")
 
-    missing_count = int(df[columns].isna().any(axis=1).sum())
+    required = df[columns]
+    missing = required.isna() | required.astype(str).apply(
+        lambda column: column.str.strip().eq("")
+    )
+    missing_count = int(missing.any(axis=1).sum())
     status = "pass" if missing_count == 0 else "fail"
     return _result(
         dataset,
@@ -163,11 +168,12 @@ def _salary_anomalies(df: pd.DataFrame) -> dict[str, object]:
 
     salaries = df[["salary_min", "salary_max"]].apply(pd.to_numeric, errors="coerce")
     salary_rows = salaries.dropna(how="all")
-    invalid = salary_rows[
-        (salary_rows["salary_min"] < 20000)
-        | (salary_rows["salary_max"] > 500000)
-        | (salary_rows["salary_min"] > salary_rows["salary_max"])
-    ]
+    currencies = df.get("salary_currency", pd.Series("USD", index=df.index)).fillna("USD")
+    invalid_mask = pd.Series(
+        [not salary_range_is_valid(row.salary_min, row.salary_max, currencies.loc[index]) for index, row in salary_rows.iterrows()],
+        index=salary_rows.index,
+    )
+    invalid = salary_rows[invalid_mask]
     status = "pass" if invalid.empty else "fail"
     severity = "high" if len(invalid) else "medium"
     return _result(

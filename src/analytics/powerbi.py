@@ -6,6 +6,9 @@ from pathlib import Path
 import pandas as pd
 
 from src.analytics.model import latest_run_id, load_latest_outputs, load_trend_history
+from src.analytics.powerbi_warehouse import load_dbt_powerbi_tables
+from src.config.settings import settings
+from src.etl.io import parse_run_timestamp, save_dataframe_to_path
 from src.etl.transform import infer_role_category, infer_role_family
 
 
@@ -28,11 +31,29 @@ POWERBI_TABLES = {
 }
 
 
-def export_powerbi_model(output_dir: Path | str = "powerbi/export") -> dict[str, str]:
+def export_powerbi_model(
+    output_dir: Path | str = "powerbi/export",
+    source: str | None = None,
+) -> dict[str, str]:
+    export_source = (source or settings.powerbi_export_source).strip().lower()
+    if export_source == "dbt":
+        tables = load_dbt_powerbi_tables(settings.db_url)
+    elif export_source == "processed":
+        tables = _build_processed_powerbi_tables()
+    else:
+        raise ValueError("Power BI export source must be 'processed' or 'dbt'.")
+
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
-    for stale_export in output_path.glob("*.csv"):
-        stale_export.unlink()
+    exported = {}
+    for table_name, df in tables.items():
+        path = output_path / POWERBI_TABLES[table_name]
+        save_dataframe_to_path(df, path)
+        exported[table_name] = str(path)
+    return exported
+
+
+def _build_processed_powerbi_tables() -> dict[str, pd.DataFrame]:
     outputs = load_latest_outputs()
     run_id = latest_run_id() or "unknown_run"
 
@@ -57,7 +78,7 @@ def export_powerbi_model(output_dir: Path | str = "powerbi/export") -> dict[str,
     role_skill_demand = _build_role_skill_demand(trend_history)
     readiness = _build_role_readiness(role_skill_demand, course_coverage)
 
-    tables = {
+    return {
         "fact_job_skill_mentions": job_mentions,
         "fact_course_skill_coverage": course_coverage,
         "fact_skill_trend_history": trend_history,
@@ -74,14 +95,6 @@ def export_powerbi_model(output_dir: Path | str = "powerbi/export") -> dict[str,
         "fact_certification_recommendations": _with_run_id(certifications, run_id),
         "fact_quality_checks": _with_run_id(quality, run_id),
     }
-
-    exported = {}
-    for table_name, df in tables.items():
-        path = output_path / POWERBI_TABLES[table_name]
-        df.to_csv(path, index=False)
-        exported[table_name] = str(path)
-    return exported
-
 
 def _build_fact_jobs(jobs: pd.DataFrame, run_id: str) -> pd.DataFrame:
     if jobs.empty:
@@ -225,7 +238,7 @@ def _build_dim_time(trends: pd.DataFrame, run_id: str) -> pd.DataFrame:
     if not trends.empty:
         for row in trends[["run_id", "run_timestamp"]].drop_duplicates().to_dict(orient="records"):
             rows[str(row["run_id"])] = row.get("run_timestamp")
-    rows.setdefault(run_id, pd.to_datetime(run_id, format="%Y%m%d_%H%M%S", errors="coerce", utc=True))
+    rows.setdefault(run_id, parse_run_timestamp(run_id))
     output = []
     for current_run, timestamp in sorted(rows.items()):
         value = pd.to_datetime(timestamp, errors="coerce", utc=True)

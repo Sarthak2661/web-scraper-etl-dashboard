@@ -40,7 +40,7 @@ class PowerBiStarSchemaTests(unittest.TestCase):
         }])
 
         with tempfile.TemporaryDirectory() as folder:
-            exported = export_powerbi_model(Path(folder))
+            exported = export_powerbi_model(Path(folder), source="processed")
             expected = {
                 "fact_job_skill_mentions",
                 "fact_course_skill_coverage",
@@ -82,6 +82,22 @@ class PowerBiStarSchemaTests(unittest.TestCase):
             for fact, key, dimension in facts:
                 orphaned = set(tables[fact][key].dropna()) - set(tables[dimension][key])
                 self.assertEqual(orphaned, set(), f"{fact}.{key} has orphaned keys")
+
+    @patch("src.analytics.powerbi.load_dbt_powerbi_tables")
+    def test_dbt_export_uses_warehouse_tables_without_rebuilding_metrics(self, load_tables):
+        load_tables.return_value = {
+            "dim_skill": pd.DataFrame([{"skill_key": "1", "skill": "SQL"}]),
+        }
+
+        with tempfile.TemporaryDirectory() as folder:
+            exported = export_powerbi_model(Path(folder), source="dbt")
+
+        self.assertEqual(set(exported), {"dim_skill"})
+        load_tables.assert_called_once()
+
+    def test_unknown_export_source_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "processed.*dbt"):
+            export_powerbi_model(source="unknown")
 
 
 if __name__ == "__main__":

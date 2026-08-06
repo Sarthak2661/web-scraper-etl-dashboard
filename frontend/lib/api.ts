@@ -18,3 +18,16 @@ export async function apiGetSafe<T>(path: string, fallback: T): Promise<T> {
     return fallback;
   }
 }
+
+export type ApiResult<T> = { data: T; error: string | null };
+
+export async function apiGetResult<T>(path: string, fallback: T): Promise<ApiResult<T>> {
+  try {
+    return { data: await apiGet<T>(path), error: null };
+  } catch (caught) {
+    return {
+      data: fallback,
+      error: caught instanceof Error ? caught.message : "The data request failed.",
+    };
+  }
+}

@@ -6,7 +6,13 @@ from typing import Any
 import pandas as pd
 
 from src.domain.technology import role_family_for_role
-from src.etl.io import latest_processed_file, read_all_dataframes, read_latest_dataframe
+from src.etl.io import (
+    completed_run_ids,
+    latest_completed_run_id,
+    latest_processed_file,
+    read_all_dataframes,
+    read_latest_dataframe,
+)
 
 
 DATASET_NAMES = {
@@ -28,11 +34,19 @@ LEGACY_ROLE_CATEGORIES = {
 
 
 def load_latest_outputs() -> dict[str, pd.DataFrame]:
-    return {name: read_latest_dataframe(dataset) for name, dataset in DATASET_NAMES.items()}
+    run_id = latest_completed_run_id()
+    return {
+        name: read_latest_dataframe(dataset, run_id=run_id)
+        for name, dataset in DATASET_NAMES.items()
+    }
 
 
 def load_trend_history() -> pd.DataFrame:
-    return normalize_trend_roles(read_all_dataframes(DATASET_NAMES["skill_trends"]))
+    trends = read_all_dataframes(DATASET_NAMES["skill_trends"])
+    completed_runs = completed_run_ids()
+    if completed_runs and "run_id" in trends:
+        trends = trends[trends["run_id"].astype(str).isin(completed_runs)].copy()
+    return normalize_trend_roles(trends)
 
 
 def normalize_trend_roles(trends: pd.DataFrame) -> pd.DataFrame:
@@ -51,6 +65,9 @@ def normalize_trend_roles(trends: pd.DataFrame) -> pd.DataFrame:
 
 
 def latest_run_id() -> str | None:
+    completed_run = latest_completed_run_id()
+    if completed_run:
+        return completed_run
     path = latest_processed_file("skill_gap_summary")
     if path is None:
         return None
@@ -60,8 +77,9 @@ def latest_run_id() -> str | None:
 
 
 def latest_dataset_paths() -> dict[str, str | None]:
+    run_id = latest_completed_run_id()
     return {
-        dataset: str(path) if (path := latest_processed_file(dataset)) else None
+        dataset: str(path) if (path := latest_processed_file(dataset, run_id=run_id)) else None
         for dataset in DATASET_NAMES.values()
     }
 
@@ -102,6 +120,11 @@ def filter_jobs(
     company: str | None = None,
     remote_type: str | None = None,
     role_family: str | None = None,
+    location: str | None = None,
+    country: str | None = None,
+    city: str | None = None,
+    salary_min: int | None = None,
+    salary_max: int | None = None,
     limit: int = 100,
 ) -> pd.DataFrame:
     df = jobs.copy()
@@ -109,6 +132,10 @@ def filter_jobs(
     df = _contains_text(df, "company", company)
     df = _equals_text(df, "remote_type", remote_type)
     df = _equals_text(df, "role_family", role_family)
+    df = _contains_text(df, "location", location)
+    df = _equals_text(df, "country_code", country)
+    df = _equals_text(df, "city", city)
+    df = _filter_salary_overlap(df, salary_min=salary_min, salary_max=salary_max)
     return df.head(limit)
 
 
@@ -155,16 +182,29 @@ def filter_skill_trends(
     skill: str | None = None,
     source_name: str | None = None,
     location: str | None = None,
+    country: str | None = None,
+    city: str | None = None,
     role_category: str | None = None,
     role_family: str | None = None,
+    salary_min: int | None = None,
+    salary_max: int | None = None,
     limit: int = 1000,
 ) -> pd.DataFrame:
     df = trends.copy()
     df = _contains_text(df, "skill", skill)
     df = _contains_text(df, "source_name", source_name)
     df = _contains_text(df, "location", location)
+    df = _equals_text(df, "country_code", country)
+    df = _equals_text(df, "city", city)
     df = _contains_text(df, "role_category", role_category)
     df = _equals_text(df, "role_family", role_family)
+    df = _filter_salary_overlap(
+        df,
+        salary_min=salary_min,
+        salary_max=salary_max,
+        minimum_column="salary_min_avg",
+        maximum_column="salary_max_avg",
+    )
     if "run_timestamp" in df:
         df = df.sort_values(["run_timestamp", "skill"])
     return df.head(limit)
@@ -275,3 +315,27 @@ def _equals_text(df: pd.DataFrame, column: str, value: str | None) -> pd.DataFra
     if not value or df.empty or column not in df:
         return df
     return df[df[column].fillna("").astype(str).str.lower() == value.lower()]
+
+
+def _filter_salary_overlap(
+    df: pd.DataFrame,
+    salary_min: int | None,
+    salary_max: int | None,
+    minimum_column: str = "salary_min",
+    maximum_column: str = "salary_max",
+) -> pd.DataFrame:
+    if salary_min is None and salary_max is None:
+        return df
+    if minimum_column not in df or maximum_column not in df:
+        return df.iloc[0:0].copy()
+
+    lower = pd.to_numeric(df[minimum_column], errors="coerce")
+    upper = pd.to_numeric(df[maximum_column], errors="coerce")
+    range_lower = lower.fillna(upper)
+    range_upper = upper.fillna(lower)
+    mask = range_lower.notna() & range_upper.notna()
+    if salary_min is not None:
+        mask &= range_upper >= salary_min
+    if salary_max is not None:
+        mask &= range_lower <= salary_max
+    return df[mask]

@@ -1,11 +1,10 @@
 ﻿from __future__ import annotations
 
-from dataclasses import asdict
-import os
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, Query
+from fastapi import Depends, FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 import pandas as pd
@@ -42,15 +41,9 @@ app = FastAPI(
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CORS_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
-allowed_origins = [
-    origin.strip()
-    for origin in os.getenv("MARKET_INTEL_CORS_ORIGINS", DEFAULT_CORS_ORIGINS).split(",")
-    if origin.strip()
-]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=allowed_origins,
+    allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["GET"],
     allow_headers=["*"],
@@ -62,26 +55,78 @@ SOURCE_VIEW_NAMES = {
     "curated": "Curated market snapshot",
     "all": "All sources",
 }
+COUNTRY_ORDER = {code: index for index, code in enumerate(["IN", "US", "GB", "IE", "DE", "AE"])}
 
 
-def scoped_outputs(source_view: str = "all", role_family: str | None = None) -> dict[str, pd.DataFrame]:
+@dataclass(frozen=True)
+class ScopeFilters:
+    source_view: Annotated[str, Query(pattern="^(demo|live|curated|all)$")] = "all"
+    role_family: Annotated[
+        str | None,
+        Query(description="Filter by technology role family."),
+    ] = None
+    location: Annotated[
+        str | None,
+        Query(max_length=120, description="Filter jobs by location text, such as Remote or Boston MA."),
+    ] = None
+    country: Annotated[
+        str | None,
+        Query(pattern="^(IN|US|GB|IE|DE|AE)$", description="Filter by supported market country code."),
+    ] = None
+    city: Annotated[
+        str | None,
+        Query(max_length=80, description="Filter by normalized city name within the selected country."),
+    ] = None
+    salary_min: Annotated[
+        int | None,
+        Query(ge=0, le=20000000, description="Minimum overlapping annual salary in the selected market currency."),
+    ] = None
+    salary_max: Annotated[
+        int | None,
+        Query(ge=0, le=20000000, description="Maximum overlapping annual salary in the selected market currency."),
+    ] = None
+
+
+def scoped_outputs(
+    source_view: str = "all",
+    role_family: str | None = None,
+    location: str | None = None,
+    salary_min: int | None = None,
+    salary_max: int | None = None,
+    country: str | None = None,
+    city: str | None = None,
+) -> dict[str, pd.DataFrame]:
     outputs = load_latest_outputs()
     view_name = SOURCE_VIEW_NAMES.get(source_view, "All sources")
     config = SOURCE_VIEW_OPTIONS[view_name]
-    if view_name == "All sources" and not role_family:
+    if view_name == "All sources" and not any([role_family, location, country, city, salary_min, salary_max]):
         return outputs
 
     scoped = outputs.copy()
     jobs = filter_by_sources(outputs["jobs"], config["jobs"])
     courses = filter_by_sources(outputs["courses"], config["courses"])
-    scoped["jobs"] = filter_jobs(jobs, role_family=role_family, limit=max(len(jobs), 1))
+    scoped["jobs"] = filter_jobs(
+        jobs,
+        role_family=role_family,
+        location=location,
+        country=country,
+        city=city,
+        salary_min=salary_min,
+        salary_max=salary_max,
+        limit=max(len(jobs), 1),
+    )
     scoped["courses"] = filter_courses(courses, role_family=role_family, limit=max(len(courses), 1))
     history = load_trend_history()
     if config["jobs"] is not None and not history.empty and "source_name" in history:
         history = history[history["source_name"].isin(config["jobs"])].copy()
     scoped["trend_history"] = filter_skill_trends(
         history,
+        location=location,
+        country=country,
+        city=city,
         role_family=role_family,
+        salary_min=salary_min,
+        salary_max=salary_max,
         limit=max(len(history), 1),
     )
     scoped["skill_gaps"] = build_skill_gap_summary(scoped["jobs"], scoped["courses"])
@@ -91,6 +136,18 @@ def scoped_outputs(source_view: str = "all", role_family: str | None = None) -> 
         else outputs["certifications"].iloc[0:0].copy()
     )
     return scoped
+
+
+def scoped_outputs_for(scope: ScopeFilters) -> dict[str, pd.DataFrame]:
+    return scoped_outputs(
+        scope.source_view,
+        scope.role_family,
+        scope.location,
+        scope.salary_min,
+        scope.salary_max,
+        scope.country,
+        scope.city,
+    )
 
 
 @app.get("/")
@@ -110,6 +167,7 @@ def root() -> dict[str, object]:
             "/skill-trends",
             "/weekly-reports",
             "/skills/{skill}",
+            "/job-facets",
             "/jobs",
             "/courses",
             "/quality",
@@ -188,11 +246,10 @@ def scheduler_status() -> dict[str, Any]:
 
 @app.get("/weekly-reports")
 def weekly_reports(
-    source_view: str = Query("all", pattern="^(demo|live|curated|all)$"),
-    role_family: str | None = Query(None, description="Filter by technology role family."),
+    scope: Annotated[ScopeFilters, Depends()],
     limit: int = Query(12, ge=1, le=52),
 ) -> list[dict[str, Any]]:
-    outputs = scoped_outputs(source_view, role_family)
+    outputs = scoped_outputs_for(scope)
     runs_path = PROJECT_ROOT / "logs" / "pipeline_runs.csv"
     runs = pd.read_csv(runs_path) if runs_path.exists() else pd.DataFrame()
     trends = outputs.get("trend_history")
@@ -208,16 +265,14 @@ def weekly_reports(
 
 @app.get("/kpis")
 def kpis(
-    source_view: str = Query("all", pattern="^(demo|live|curated|all)$"),
-    role_family: str | None = Query(None, description="Filter by technology role family."),
+    scope: Annotated[ScopeFilters, Depends()],
 ) -> dict[str, Any]:
-    return build_kpis(scoped_outputs(source_view, role_family))
+    return build_kpis(scoped_outputs_for(scope))
 
 
 @app.get("/skill-gaps")
 def skill_gaps(
-    source_view: str = Query("all", pattern="^(demo|live|curated|all)$"),
-    role_family: str | None = Query(None, description="Filter by technology role family."),
+    scope: Annotated[ScopeFilters, Depends()],
     status: str | None = Query(None, description="Filter by status, such as High opportunity."),
     category: str | None = Query(None, description="Filter by skill category."),
     min_gap: int | None = Query(None, description="Minimum gap score."),
@@ -225,7 +280,7 @@ def skill_gaps(
     label: str | None = Query(None, description="Filter by opportunity label, such as High-value."),
     limit: int = Query(100, ge=1, le=1000),
 ) -> list[dict[str, Any]]:
-    outputs = scoped_outputs(source_view, role_family)
+    outputs = scoped_outputs_for(scope)
     df = filter_skill_gaps(
         outputs["skill_gaps"],
         status=status,
@@ -240,16 +295,14 @@ def skill_gaps(
 
 @app.get("/skill-trends")
 def skill_trends(
-    source_view: str = Query("all", pattern="^(demo|live|curated|all)$"),
+    scope: Annotated[ScopeFilters, Depends()],
     skill: str | None = Query(None, description="Filter by skill, such as Python or SQL."),
     source_name: str | None = Query(None, description="Filter by source name."),
-    location: str | None = Query(None, description="Filter by location text."),
     role_category: str | None = Query(None, description="Filter by role category."),
     limit: int = Query(1000, ge=1, le=10000),
-    role_family: str | None = Query(None, description="Filter by technology role family."),
 ) -> list[dict[str, Any]]:
     history = load_trend_history()
-    view_name = SOURCE_VIEW_NAMES.get(source_view, "All sources")
+    view_name = SOURCE_VIEW_NAMES.get(scope.source_view, "All sources")
     source_names = SOURCE_VIEW_OPTIONS[view_name]["jobs"]
     if source_names is not None and not history.empty and "source_name" in history:
         history = history[history["source_name"].isin(source_names)]
@@ -257,10 +310,14 @@ def skill_trends(
         history,
         skill=skill,
         source_name=source_name,
-        location=location,
+        location=scope.location,
+        country=scope.country,
+        city=scope.city,
         role_category=role_category,
         limit=limit,
-        role_family=role_family,
+        role_family=scope.role_family,
+        salary_min=scope.salary_min,
+        salary_max=scope.salary_max,
     )
     return dataframe_to_records(df)
 
@@ -268,49 +325,105 @@ def skill_trends(
 @app.get("/skills/{skill}")
 def skill_detail(
     skill: str,
-    source_view: str = Query("all", pattern="^(demo|live|curated|all)$"),
-    role_family: str | None = Query(None, description="Filter by technology role family."),
+    scope: Annotated[ScopeFilters, Depends()],
 ) -> dict[str, Any]:
-    return skill_profile(skill, scoped_outputs(source_view, role_family))
+    return skill_profile(skill, scoped_outputs_for(scope))
+
+
+@app.get("/job-facets")
+def job_facets(
+    scope: Annotated[ScopeFilters, Depends()],
+) -> dict[str, Any]:
+    jobs = scoped_outputs_for(scope)["jobs"]
+    location_counts = (
+        jobs["location"].fillna("Unknown").astype(str).value_counts()
+        if not jobs.empty and "location" in jobs
+        else pd.Series(dtype=int)
+    )
+    salary_lower = pd.to_numeric(jobs.get("salary_min", pd.Series(dtype=float)), errors="coerce")
+    salary_upper = pd.to_numeric(jobs.get("salary_max", pd.Series(dtype=float)), errors="coerce")
+    salary_rows = pd.concat([salary_lower, salary_upper], axis=1).dropna(how="all")
+    countries: list[dict[str, Any]] = []
+    if not jobs.empty and "country_code" in jobs:
+        known = jobs[jobs["country_code"].fillna("").astype(str).str.strip() != ""].copy()
+        groups = sorted(known.groupby("country_code", sort=False), key=lambda item: COUNTRY_ORDER.get(str(item[0]), 99))
+        for country_code, group in groups:
+            country_name = _first_text(group, "country")
+            currency = _first_text(group, "salary_currency")
+            city_counts = (
+                group[group["city"].fillna("").astype(str).str.strip() != ""]["city"].value_counts()
+                if "city" in group
+                else pd.Series(dtype=int)
+            )
+            lower = pd.to_numeric(group.get("salary_min", pd.Series(dtype=float)), errors="coerce")
+            upper = pd.to_numeric(group.get("salary_max", pd.Series(dtype=float)), errors="coerce")
+            salaries = pd.concat([lower, upper], axis=1).dropna(how="all")
+            countries.append({
+                "country_code": str(country_code),
+                "country": country_name,
+                "currency": currency,
+                "job_count": int(len(group)),
+                "salary_records": int(len(salaries)),
+                "salary_min": int(salaries.min().min()) if not salaries.empty else None,
+                "salary_max": int(salaries.max().max()) if not salaries.empty else None,
+                "cities": [{"city": name, "job_count": int(count)} for name, count in city_counts.items()],
+            })
+    return {
+        "countries": countries,
+        "locations": [
+            {"location": location, "job_count": int(count)}
+            for location, count in location_counts.items()
+        ],
+        "salary_min": int(salary_rows.min().min()) if not salary_rows.empty else None,
+        "salary_max": int(salary_rows.max().max()) if not salary_rows.empty else None,
+        "salary_records": int(len(salary_rows)),
+        "salary_currency": "MIXED",
+        "salary_note": "Annual salary in the selected country's local currency; postings without salary are excluded when a salary filter is active.",
+    }
+
+
+def _first_text(frame: pd.DataFrame, column: str) -> str:
+    if column not in frame:
+        return ""
+    values = frame[column].dropna().astype(str)
+    values = values[values.str.strip() != ""]
+    return values.iloc[0] if not values.empty else ""
 
 
 @app.get("/jobs")
 def jobs(
-    source_view: str = Query("all", pattern="^(demo|live|curated|all)$"),
+    scope: Annotated[ScopeFilters, Depends()],
     skill: str | None = Query(None, description="Filter jobs containing a skill."),
     company: str | None = Query(None, description="Filter by company text."),
     remote_type: str | None = Query(None, description="Filter by Remote, Hybrid, or On-site."),
-    role_family: str | None = Query(None, description="Filter by technology role family."),
     limit: int = Query(100, ge=1, le=1000),
 ) -> list[dict[str, Any]]:
-    outputs = scoped_outputs(source_view, role_family)
+    outputs = scoped_outputs_for(scope)
     df = filter_jobs(outputs["jobs"], skill=skill, company=company, remote_type=remote_type, limit=limit)
     return dataframe_to_records(df)
 
 
 @app.get("/courses")
 def courses(
-    source_view: str = Query("all", pattern="^(demo|live|curated|all)$"),
+    scope: Annotated[ScopeFilters, Depends()],
     skill: str | None = Query(None, description="Filter courses containing a skill."),
     platform: str | None = Query(None, description="Filter by learning platform."),
     level: str | None = Query(None, description="Filter by level text."),
     limit: int = Query(100, ge=1, le=1000),
-    role_family: str | None = Query(None, description="Filter by technology role family."),
 ) -> list[dict[str, Any]]:
-    outputs = scoped_outputs(source_view, role_family)
+    outputs = scoped_outputs_for(scope)
     df = filter_courses(outputs["courses"], skill=skill, platform=platform, level=level, limit=limit)
     return dataframe_to_records(df)
 
 
 @app.get("/certifications")
 def certifications(
-    source_view: str = Query("all", pattern="^(demo|live|curated|all)$"),
+    scope: Annotated[ScopeFilters, Depends()],
     skill: str | None = Query(None, description="Filter by skill."),
     free_or_paid: str | None = Query(None, description="Filter by Free or Paid."),
-    role_family: str | None = Query(None, description="Filter by technology role family."),
     limit: int = Query(100, ge=1, le=1000),
 ) -> list[dict[str, Any]]:
-    outputs = scoped_outputs(source_view, role_family)
+    outputs = scoped_outputs_for(scope)
     df = outputs["certifications"].copy()
     if skill and "skill" in df:
         df = df[df["skill"].fillna("").astype(str).str.contains(skill, case=False, regex=False)]
@@ -342,10 +455,9 @@ def quality(
 
 @app.get("/sources")
 def sources(
-    source_view: str = Query("all", pattern="^(demo|live|curated|all)$"),
-    role_family: str | None = Query(None, description="Filter by technology role family."),
+    scope: Annotated[ScopeFilters, Depends()],
 ) -> list[dict[str, Any]]:
-    return source_summary(scoped_outputs(source_view, role_family))
+    return source_summary(scoped_outputs_for(scope))
 
 
 @app.get("/datasets")
@@ -358,7 +470,11 @@ def datasets() -> dict[str, str | None]:
         "certification_recommendations",
         "quality_summary",
     ]
-    return {name: str(path) if (path := latest_processed_file(name)) else None for name in names}
+    run_id = latest_run_id()
+    return {
+        name: str(path) if (path := latest_processed_file(name, run_id=run_id)) else None
+        for name in names
+    }
 
 
 @app.get("/role-families")

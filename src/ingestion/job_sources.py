@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 from src.config.settings import settings
 from src.domain.technology import TECHNOLOGY_JOB_SEARCH_TERMS, classify_role
+from src.domain.locations import COUNTRY_MARKETS
 from src.ingestion.base import RawRecord, SourceConnector, SourceFetchStatus, fetch_with_status, utc_now
 
 
@@ -22,25 +23,29 @@ class AdzunaJobsSource(SourceConnector):
         if not settings.adzuna_app_id or not settings.adzuna_app_key:
             return []
 
-        country = settings.adzuna_country.strip().lower() or "us"
-        url = f"https://api.adzuna.com/v1/api/jobs/{country}/search/1"
-        per_query = _per_query_limit(settings.job_api_source_limit)
+        countries = settings.adzuna_country_list or ["us"]
+        per_query = _per_query_limit(settings.job_api_source_limit, len(countries))
         rows: list[dict[str, object]] = []
-        for search_term in TECHNOLOGY_JOB_SEARCH_TERMS:
-            response = requests.get(
-                url,
-                params={
-                    "app_id": settings.adzuna_app_id,
-                    "app_key": settings.adzuna_app_key,
-                    "what": search_term,
-                    "results_per_page": per_query,
-                    "content-type": "application/json",
-                },
-                headers={"User-Agent": settings.user_agent},
-                timeout=25,
-            )
-            response.raise_for_status()
-            rows.extend(response.json().get("results", []))
+        for country in countries:
+            url = f"https://api.adzuna.com/v1/api/jobs/{country}/search/1"
+            for search_term in TECHNOLOGY_JOB_SEARCH_TERMS:
+                response = requests.get(
+                    url,
+                    params={
+                        "app_id": settings.adzuna_app_id,
+                        "app_key": settings.adzuna_app_key,
+                        "what": search_term,
+                        "results_per_page": per_query,
+                        "content-type": "application/json",
+                    },
+                    headers={"User-Agent": settings.user_agent},
+                    timeout=25,
+                )
+                response.raise_for_status()
+                for row in response.json().get("results", []):
+                    if isinstance(row, dict):
+                        row["_market_country_code"] = _canonical_adzuna_country(country)
+                        rows.append(row)
         rows = _dedupe_api_rows(rows)[: settings.job_api_source_limit]
         collected_at = utc_now()
         records: list[dict[str, object]] = []
@@ -53,6 +58,9 @@ class AdzunaJobsSource(SourceConnector):
                     "title": row.get("title") or "Unknown role",
                     "company": company.get("display_name") or "Unknown",
                     "location": location.get("display_name") or "Unknown",
+                    "country_code": row.get("_market_country_code"),
+                    "city": _adzuna_city(location),
+                    "salary_currency": _currency_for_code(str(row.get("_market_country_code") or "")),
                     "remote_type": infer_remote_type(str(location.get("display_name") or ""), str(row.get("description") or "")),
                     "salary_min": _safe_int(row.get("salary_min")),
                     "salary_max": _safe_int(row.get("salary_max")),
@@ -444,9 +452,26 @@ def stable_text_id(*parts: object) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
-def _per_query_limit(total_limit: int) -> int:
-    search_count = len(TECHNOLOGY_JOB_SEARCH_TERMS)
+def _per_query_limit(total_limit: int, country_count: int = 1) -> int:
+    search_count = len(TECHNOLOGY_JOB_SEARCH_TERMS) * max(country_count, 1)
     return max(2, (max(total_limit, 1) + search_count - 1) // search_count)
+
+
+def _canonical_adzuna_country(code: str) -> str:
+    return {"us": "US", "gb": "GB", "uk": "GB", "in": "IN", "de": "DE"}.get(code.lower(), code.upper())
+
+
+def _currency_for_code(code: str) -> str:
+    return COUNTRY_MARKETS.get(code, ("", ""))[1]
+
+
+def _adzuna_city(location: object) -> str:
+    if not isinstance(location, dict):
+        return ""
+    area = location.get("area")
+    if isinstance(area, list) and area:
+        return str(area[-1] or "").strip()
+    return ""
 
 
 def _dedupe_api_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:

@@ -11,6 +11,7 @@ x-skillsync-env: &skillsync-env
   MARKET_INTEL_ADZUNA_APP_KEY: "${MARKET_INTEL_ADZUNA_APP_KEY:-}"
   MARKET_INTEL_ADZUNA_COUNTRY: "${MARKET_INTEL_ADZUNA_COUNTRY:-us}"
   MARKET_INTEL_CORS_ORIGINS: "${MARKET_INTEL_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
+  MARKET_INTEL_POWERBI_EXPORT_SOURCE: "${MARKET_INTEL_POWERBI_EXPORT_SOURCE:-processed}"
 
 x-skillsync-app: &skillsync-app
   build:
@@ -69,6 +70,18 @@ services:
     command: ["build"]
     depends_on:
       pipeline-init:
+        condition: service_completed_successfully
+
+  powerbi-dbt-export:
+    <<: *skillsync-app
+    container_name: skillsync-powerbi-dbt-export
+    profiles: ["analytics"]
+    environment:
+      <<: *skillsync-env
+      MARKET_INTEL_POWERBI_EXPORT_SOURCE: dbt
+    command: python export_powerbi.py
+    depends_on:
+      dbt:
         condition: service_completed_successfully
 
   api:

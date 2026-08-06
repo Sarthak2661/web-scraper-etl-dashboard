@@ -7,12 +7,65 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from src.analytics.model import filter_courses, filter_jobs, normalize_trend_roles, source_summary
-from api.main import certifications, scoped_outputs, skill_detail, source_run_history
+from src.analytics.model import (
+    filter_courses,
+    filter_jobs,
+    load_trend_history,
+    normalize_trend_roles,
+    source_summary,
+)
+from api.main import ScopeFilters, app, certifications, scoped_outputs, skill_detail, source_run_history
 from src.etl.transform import build_skill_gap_summary
 
 
 class SourceSummaryTests(unittest.TestCase):
+    @patch("src.analytics.model.completed_run_ids", return_value={"complete"})
+    @patch("src.analytics.model.read_all_dataframes")
+    def test_trend_history_excludes_unfinished_runs(self, read_history, _completed_runs) -> None:
+        read_history.return_value = pd.DataFrame(
+            [
+                {"run_id": "complete", "skill": "SQL"},
+                {"run_id": "in-progress", "skill": "Python"},
+            ]
+        )
+
+        trends = load_trend_history()
+
+        self.assertEqual(trends["run_id"].tolist(), ["complete"])
+
+    def test_scope_filters_are_shared_query_parameters(self) -> None:
+        schema = app.openapi()
+        scoped_routes = {
+            "/weekly-reports",
+            "/kpis",
+            "/skill-gaps",
+            "/skill-trends",
+            "/skills/{skill}",
+            "/job-facets",
+            "/jobs",
+            "/courses",
+            "/certifications",
+            "/sources",
+        }
+
+        for route in scoped_routes:
+            with self.subTest(route=route):
+                parameters = {
+                    parameter["name"]: parameter
+                    for parameter in schema["paths"][route]["get"]["parameters"]
+                }
+                self.assertIn("source_view", parameters)
+                self.assertIn("role_family", parameters)
+                self.assertIn("location", parameters)
+                self.assertIn("country", parameters)
+                self.assertIn("city", parameters)
+                self.assertIn("salary_min", parameters)
+                self.assertIn("salary_max", parameters)
+                self.assertEqual(
+                    parameters["source_view"]["schema"]["pattern"],
+                    "^(demo|live|curated|all)$",
+                )
+
     def test_empty_skill_gap_summary_keeps_stable_schema(self) -> None:
         summary = build_skill_gap_summary(pd.DataFrame(), pd.DataFrame())
 
@@ -109,6 +162,24 @@ class SourceSummaryTests(unittest.TestCase):
         self.assertEqual(filtered_jobs["title"].tolist(), ["Oracle DBA"])
         self.assertEqual(filtered_courses["title"].tolist(), ["PostgreSQL Admin"])
 
+    def test_job_filters_use_location_text_and_salary_overlap(self) -> None:
+        jobs = pd.DataFrame(
+            [
+                {"title": "Remote API Engineer", "location": "Remote", "salary_min": 90000, "salary_max": 120000},
+                {"title": "Boston Platform Engineer", "location": "Boston, MA", "salary_min": 130000, "salary_max": 165000},
+                {"title": "Chicago Analyst", "location": "Chicago, IL", "salary_min": None, "salary_max": None},
+            ]
+        )
+
+        remote = filter_jobs(jobs, location="remote")
+        salary_band = filter_jobs(jobs, salary_min=115000, salary_max=140000)
+
+        self.assertEqual(remote["title"].tolist(), ["Remote API Engineer"])
+        self.assertEqual(
+            salary_band["title"].tolist(),
+            ["Remote API Engineer", "Boston Platform Engineer"],
+        )
+
     def test_legacy_trend_roles_are_normalized(self) -> None:
         trends = pd.DataFrame([
             {"role_category": "Data Engineering", "role_family": None},
@@ -126,10 +197,13 @@ class SourceSummaryTests(unittest.TestCase):
         scoped.return_value = {"jobs": pd.DataFrame()}
         profile.return_value = {"skill": "Python"}
 
-        result = skill_detail("Python", source_view="curated", role_family="Software Engineering")
+        result = skill_detail(
+            "Python",
+            scope=ScopeFilters(source_view="curated", role_family="Software Engineering"),
+        )
 
         self.assertEqual(result, {"skill": "Python"})
-        scoped.assert_called_once_with("curated", "Software Engineering")
+        scoped.assert_called_once_with("curated", "Software Engineering", None, None, None, None, None)
 
     @patch("api.main.scoped_outputs")
     def test_certifications_accepts_role_family_without_runtime_error(self, scoped) -> None:
@@ -140,15 +214,14 @@ class SourceSummaryTests(unittest.TestCase):
         }
 
         rows = certifications(
-            source_view="curated",
+            scope=ScopeFilters(source_view="curated", role_family="Cloud & Platform"),
             skill=None,
             free_or_paid=None,
-            role_family="Cloud & Platform",
             limit=100,
         )
 
         self.assertEqual(rows[0]["certification"], "CKA")
-        scoped.assert_called_once_with("curated", "Cloud & Platform")
+        scoped.assert_called_once_with("curated", "Cloud & Platform", None, None, None, None, None)
 
     def test_source_run_history_filters_and_sorts_activity(self) -> None:
         with TemporaryDirectory() as temp_dir:

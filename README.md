@@ -5,489 +5,312 @@
 ![Docker Ready](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)
 ![Release v2.0](https://img.shields.io/badge/release-v2.0-2E7D32)
 
-SkillSync is a job-market intelligence application for people exploring technology careers. It compares hiring demand with learning resources across data, software engineering, AI/ML, cloud and platform, database, IT and security, and technology consulting roles.
+SkillSync is a technology labor-market intelligence application. It collects job postings and learning resources, extracts role and skill signals, validates each pipeline run, and turns the results into dashboards, APIs, warehouse models, and historical trend data.
 
-Behind the product is a Python ETL pipeline that collects job postings and learning resources, extracts skills from the text, validates data quality, stores historical snapshots, and serves the results through a Next.js frontend, FastAPI, optional PostgreSQL tables, and Power BI-ready CSV exports.
+The current scope covers data, software engineering, AI/ML, cloud and platform engineering, databases, cybersecurity, IT operations, and technology consulting. It is designed for learners and job seekers who want evidence for what to learn next, and as a portfolio demonstration of production-minded data engineering and analytics.
 
-See the [v2.0 release notes](docs/release-v2.0.md) for the current release scope and verification checklist.
+See [docs/release-v2.0.md](docs/release-v2.0.md) for the current release checklist.
 
-## Purpose
+## The Problem
 
-Technology job descriptions often mix languages, frameworks, platforms, methods, and certifications. The hard part is not finding another course. It is understanding which skills appear in a target role family, whether suitable learning material exists, and which credentials or practice projects deserve attention.
+Job descriptions mix languages, frameworks, platforms, methods, and credentials. Course catalogs answer "what can I study?", while job boards answer "what is being advertised?" They rarely connect those two questions.
 
-SkillSync turns that question into a small market-intelligence product:
+SkillSync brings both sides together to answer:
 
-- What skills are employers asking for?
-- Which skills have enough courses or videos available?
-- Which skills look under-supplied from a learning-resource perspective?
-- How does demand change across repeated pipeline runs?
-- What should a learner study or certify in next?
+- Which skills appear most often within a target role family?
+- Which retained jobs match a selected location and reported salary band?
+- Is learning supply keeping pace with hiring demand?
+- Which skills are rising across repeated pipeline runs?
+- Which certifications and practice projects support a selected skill?
+- Which sources and records are trustworthy enough to include?
 
-## How The Project Works
+The data is suitable for demonstrating the engineering and analytical workflow. It is not a statistically representative view of the entire labor market.
 
-1. **Ingest**
-   The pipeline collects job postings from public APIs and local snapshots, then joins them with Microsoft Learn, freeCodeCamp, GitHub learning paths, and repeatable course catalogs.
+## Product Tour
 
-2. **Clean**
-   Raw records are saved as JSONL, then normalized into analytics-ready job and course CSV files.
+### Dashboard
 
-3. **Extract Skills**
-   A rule-based extractor scans titles, descriptions, subjects, roles, and products for data tools, programming languages, web frameworks, cloud platforms, database systems, AI/ML methods, security concepts, and delivery practices.
+![SkillSync Next.js dashboard](docs/screenshots/next_dashboard_desktop.png)
 
-4. **Score**
-   The project calculates job demand, course supply, skill gap, demand/supply ratio, and a Skill Opportunity Index. Wage and growth inputs use O*NET and BLS occupation references when a skill maps cleanly to a relevant SOC occupation.
+### Mobile View
 
-5. **Track History**
-   Every run writes a `skill_trend_history` snapshot so the dashboard can show skill demand over time.
-
-6. **Validate**
-   Quality checks flag missing fields, duplicate records, stale postings, source-domain issues, salary anomalies, and rows where no skills were extracted.
-
-7. **Serve**
-   Outputs are available through Next.js, FastAPI, PostgreSQL, and Power BI-ready CSV exports. The earlier Streamlit dashboard remains available as an optional legacy fallback.
-
-## Screenshots
-
-### Overview
-
-![SkillSync Next.js overview dashboard](docs/screenshots/next_dashboard_desktop.png)
-
-### Responsive Overview
-
-![SkillSync Next.js mobile overview](docs/screenshots/next_dashboard_mobile.png)
-
-### Landing Page
-
-![SkillSync landing page](docs/screenshots/next_landing_desktop.png)
-
-### Weekly Market Briefing
-
-![SkillSync weekly market briefing](docs/screenshots/next_weekly_reports.png)
-
-### Skill Trends
-
-![SkillSync trend lab](docs/screenshots/TrendsLab.png)
+![SkillSync mobile dashboard](docs/screenshots/next_dashboard_mobile.png)
 
 ### Skill Explorer
 
-![SkillSync Next.js skill explorer](docs/screenshots/next_skill_explorer.png)
+![SkillSync skill explorer](docs/screenshots/next_skill_explorer.png)
 
-### Learning And Certification Path
+### Weekly Briefing
+
+![SkillSync weekly briefing](docs/screenshots/next_weekly_reports.png)
+
+<details>
+<summary>More screenshots</summary>
+
+![SkillSync landing page](docs/screenshots/next_landing_desktop.png)
+
+![SkillSync trend lab](docs/screenshots/TrendsLab.png)
 
 ![SkillSync learning and certification path](docs/screenshots/learning_cert_path.png)
 
-### Logs And Data Quality
-
-![SkillSync logs and quality checks](docs/screenshots/logs&quality.png)
-
-### FastAPI Endpoints
+![SkillSync quality page](docs/screenshots/logs&quality.png)
 
 ![SkillSync FastAPI endpoints](docs/screenshots/FASTAPI%20endpoints.png)
 
-### dbt Lineage
-
 ![SkillSync dbt lineage](docs/screenshots/dbt_lineage.png)
 
+</details>
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph Sources
-        J1["Official Job APIs"]
-        J2["Curated Technology Jobs CSV"]
-        J3["HN Who's Hiring via Algolia"]
-        C1["YouTube Data API / Fallback"]
-        C2["Microsoft Learn Catalog API"]
-        C3["Curated Open Course Catalog"]
-        C4["freeCodeCamp Curriculum via GitHub"]
-        C5["GitHub Learning Paths"]
-        K1["Credential Engine / Curated Certifications"]
+        J["Job APIs and curated snapshots"]
+        C["Learning catalogs and APIs"]
+        R["O*NET and BLS references"]
     end
 
     subgraph Pipeline
-        I["Ingestion Connectors"]
-        R["Raw JSONL Extracts"]
-        T["Transform + Skill Extraction"]
-        Q["Data Quality + Fact Checks"]
-        G["Skill Gap + Opportunity Summary"]
-        H["Skill Trend History Snapshots"]
+        I["Source connectors"]
+        T["Clean and extract skills"]
+        Q["Quality checks and quarantine"]
+        S["Score and snapshot trends"]
     end
 
-    subgraph Storage
-        CSV["Processed CSV Snapshots"]
-        PG["PostgreSQL Warehouse"]
-        DBT["dbt Staging + Marts"]
+    subgraph Warehouse
+        P["PostgreSQL"]
+        D["dbt star schema and tests"]
     end
 
     subgraph Serving
-        API["FastAPI Analytics API"]
-        WEB["Next.js Product UI"]
-        ST["Streamlit Legacy Fallback"]
-        PBI["Power BI Export Model"]
+        A["FastAPI"]
+        N["Next.js"]
+        B["Power BI"]
     end
 
-    J1 --> I
-    J2 --> I
-    J3 --> I
-    C1 --> I
-    C2 --> I
-    C3 --> I
-    C4 --> I
-    C5 --> I
-    K1 --> G
-    I --> R
-    R --> T
-    T --> Q
-    T --> G
-    T --> H
-    Q --> CSV
-    G --> CSV
-    H --> CSV
-    T --> CSV
-    CSV --> API
-    API --> WEB
-    CSV --> ST
-    CSV --> PBI
-    CSV --> PG
-    PG --> DBT
-    DBT --> PBI
+    J --> I
+    C --> I
+    R --> S
+    I --> T --> Q --> S
+    S -->|"Validated rows"| P --> D
+    S -->|"Completed CSV snapshots"| A --> N
+    D -->|"Canonical export"| B
+    S -. "Offline export fallback" .-> B
 ```
 
-## What It Does
+### Supported Paths
 
-- Pulls job data from official job APIs, curated sample files, and optional parser-test pages.
-- Pulls learning resources from Microsoft Learn, freeCodeCamp's GitHub curriculum index, GitHub learning-path repositories, and YouTube when configured, plus repeatable catalogs of official documentation and open courses.
-- Extracts skills such as Python, SQL, Power BI, Airflow, dbt, Snowflake, and AWS.
-- Compares job demand with learning-resource supply.
-- Grounds skill and wage signals in O*NET-SOC occupation mappings where possible.
-- Lets users switch dashboard views between demo-safe data, live sources only, curated market snapshot, and all sources.
-- Labels every source with confidence metadata: `live_verified`, `live_broad`, `curated_demo`, `fallback_learning`, or `test_source`.
-- Adds O*NET-SOC occupation codes, mapped occupations, wage medians, and outlook fields to the skill ranking table.
-- Saves a history row for every pipeline run so trends can be tracked over time.
-- Runs basic data quality checks.
-- Recommends certifications from a maintained cloud catalog, freeCodeCamp curriculum records, and the optional Credential Engine Registry Search API.
-- Finds current good-first-issue and help-wanted work in active GitHub repositories tagged for a selected skill.
-- Serves the processed data through Next.js, FastAPI, PostgreSQL, and Power BI exports.
+| Area | Primary path | Lightweight fallback |
+| --- | --- | --- |
+| Product UI | Next.js at port 3000 | Streamlit legacy profile at port 8501 |
+| Orchestration | Airflow daily DAG | `scheduler.py` or a one-time `pipeline.py` run |
+| Analytics model | PostgreSQL and dbt | Processed CSV snapshots |
+| Power BI export | dbt-backed warehouse export | pandas export from the latest completed run |
+
+The fallback paths are deliberate: they let a reviewer run the project without Airflow, PostgreSQL, dbt, or Power BI Desktop. New product work should target Next.js and FastAPI rather than the legacy Streamlit interface.
+
+## Pipeline Flow
+
+1. **Ingest:** source connectors collect jobs, courses, learning paths, and certification references.
+2. **Persist raw data:** each run writes timestamped JSONL extracts.
+3. **Transform:** records are normalized and classified into technology role families.
+4. **Extract skills:** a rule-based taxonomy identifies languages, platforms, frameworks, methods, and tools.
+5. **Validate:** checks cover required fields, duplicates, trusted domains, freshness, salary ranges, sample size, and skill coverage.
+6. **Gate and quarantine:** high-severity failures can block warehouse loading; invalid rows are written separately for diagnosis.
+7. **Model:** PostgreSQL and dbt create staging models, facts, dimensions, marts, and relationship tests.
+8. **Serve:** FastAPI feeds the Next.js application; completed snapshots also support Streamlit and offline Power BI export.
+9. **Track history:** run and connector logs capture timestamps, counts, duration, errors, and quality status.
+
+Run IDs include UTC microseconds and a random suffix. Dataset writes use atomic replacement, log appends use an inter-process lock, and API reads are pinned to the latest completed run. This prevents overlapping manual, scheduler, and Airflow runs from exposing partially written datasets.
+
+## Technology Stack
+
+- **Frontend:** Next.js 16, React 19, TypeScript, Recharts, and Lucide icons.
+- **API:** FastAPI with pandas-backed read models.
+- **Data pipeline:** Python 3.13, requests, BeautifulSoup, and modular source connectors.
+- **Orchestration:** Apache Airflow in Docker; local scheduler fallback.
+- **Warehouse:** PostgreSQL 17 with dbt staging, facts, dimensions, marts, and tests.
+- **Reporting:** Power BI Project files and a 15-table CSV export contract.
+- **Quality:** custom validation, configurable warehouse gates, quarantine outputs, and unit tests.
+- **Delivery:** Docker Compose and GitHub Actions.
 
 ## Project Structure
 
 ```text
-api/                  FastAPI app
-frontend/             React and Next.js product frontend
+api/                  FastAPI routes and query contracts
+airflow/              Daily orchestration DAG
 dashboard/            Legacy Streamlit fallback
-dbt/                  PostgreSQL staging, intermediate, dimensions, facts, marts, and tests
-powerbi/              Power BI model and dashboard handoff
-docs/                 Project notes, source notes, runbook, roadmap, screenshots
-scripts/              Small local run/check scripts
-src/analytics/        API and Power BI analytical model helpers
+dbt/                  Staging, intermediate, facts, dimensions, marts, and tests
+docs/                 Methodology, source notes, runbook, release notes, screenshots
+frontend/             Primary Next.js product interface
+powerbi/              PBIP semantic model, report, and export documentation
+scripts/              PowerShell, CMD, Bash, and smoke-check helpers
+src/analytics/        Scoring, trends, recommendations, API and Power BI read models
 src/config/           Environment-based settings
-src/etl/              File IO and transformations
-src/ingestion/        Source connectors
-src/quality/          Data quality checks
-src/warehouse/        PostgreSQL loader
-pipeline.py           One-time ETL run
-scheduler.py          Recurring ETL scheduler
-export_powerbi.py     Power BI CSV model export
-docker-compose.yml    PostgreSQL, API, dashboard, pipeline, and dbt services
+src/domain/           Technology role and skill taxonomy
+src/etl/              Atomic file IO and transformations
+src/ingestion/        Job, course, learning, and certification connectors
+src/orchestration/    Reusable pipeline stages
+src/quality/          Validation, gates, and quarantine rules
+src/warehouse/        PostgreSQL schema and loader
+tests/                Unit, contract, safety, and pipeline tests
+pipeline.py           One-time end-to-end ETL entry point
+scheduler.py          Lightweight recurring scheduler
+export_powerbi.py     Power BI export entry point
 ```
 
-## Technology Stack
+## Quick Start With Docker
 
-- Frontend: React 19, Next.js 16, TypeScript, Recharts, and Lucide icons.
-- API: FastAPI and pandas-backed analytical helpers.
-- Pipeline: Python 3.13, BeautifulSoup, source adapters, ETL transforms, and scheduled snapshots.
-- Orchestration: Airflow in Docker, with `scheduler.py` as a lightweight local fallback.
-- Storage and modeling: PostgreSQL 17 and dbt.
-- Reporting: Power BI-ready star-schema CSV exports.
-- Runtime and quality: Docker Compose, GitHub Actions, Python unit tests, ESLint, and TypeScript.
-
-## Docker Quick Start
-
-Start Docker Desktop first, then run:
-
-```powershell
-docker compose up --build
-```
-
-That starts:
-
-- PostgreSQL 17 at `localhost:5434`
-- one bootstrap pipeline run that creates local data files and Power BI CSVs
-- FastAPI at `http://127.0.0.1:8000/docs`
-- Next.js product UI at `http://127.0.0.1:3000`
-
-No manual database setup is required for the default demo. The API and frontend wait until the first pipeline run has completed.
-
-Optional API keys can be added through your shell or `.env` before starting Docker:
-
-```text
-MARKET_INTEL_ADZUNA_APP_ID=
-MARKET_INTEL_ADZUNA_APP_KEY=
-MARKET_INTEL_YOUTUBE_API_KEY=
-```
-
-Stop the stack with:
-
-```powershell
-docker compose down
-```
-
-## Local Setup
-
-Clone the repository and open it in VS Code:
+Prerequisites: Docker Desktop with Compose and at least 6 GB of memory if the Airflow profile is used.
 
 ```powershell
 git clone https://github.com/Sarthak2661/SkillSync.git
 cd SkillSync
-code .
+copy .env.example .env
+docker compose up --build
 ```
 
-Create a virtual environment and install the dependencies:
+Open:
+
+- Product UI: `http://127.0.0.1:3000`
+- FastAPI docs: `http://127.0.0.1:8000/docs`
+- PostgreSQL: `localhost:5434`
+
+The default source modes are deterministic and do not require API keys. The Compose credentials are for local development only. Override them before any real deployment, and do not expose the services directly to an untrusted network.
+
+Stop the stack with `docker compose down`.
+
+### Full Airflow Path
 
 ```powershell
+docker compose -f docker-compose.yml -f docker-compose.airflow.yml --profile airflow up --build
+```
+
+Open `http://127.0.0.1:8080`, sign in with the local development credentials `admin` / `admin`, enable `skillsync_market_intel_pipeline`, and trigger it. The DAG runs daily and executes ingestion, transformation, quality checks, PostgreSQL loading, dbt models and tests, and Power BI export in dependency order.
+
+Airflow runs inside Docker; it does not need to be installed on Windows.
+
+## Local Setup
+
+Prerequisites: Python 3.13 and Node.js 20.9 or newer. PostgreSQL is optional.
+
+```powershell
+git clone https://github.com/Sarthak2661/SkillSync.git
+cd SkillSync
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 copy .env.example .env
-```
 
-Install the frontend dependencies with Node.js 20.9 or newer:
-
-```powershell
 cd frontend
-npm.cmd install
+npm.cmd ci
 cd ..
-```
 
-Run the pipeline once:
-
-```powershell
 python pipeline.py
-```
-
-Export the Power BI CSV model:
-
-```powershell
 python export_powerbi.py
-```
-
-Run a quick check that the latest output is readable:
-
-```powershell
 python scripts\smoke_check.py
 ```
 
-Start FastAPI in one terminal:
+Start FastAPI and Next.js in separate terminals:
 
 ```powershell
 .\scripts\run_api.ps1
-```
-
-Start the Next.js frontend in another terminal:
-
-```powershell
 .\scripts\run_dashboard.ps1
 ```
 
-Open `http://127.0.0.1:3000/`.
+If PowerShell blocks scripts, use the matching `.cmd` files. On macOS, Linux, or WSL, use `bash scripts/run_api.sh` and `bash scripts/run_dashboard.sh`.
 
-Open `http://127.0.0.1:8000/docs`.
+## Configuration
 
-If PowerShell blocks scripts on your machine, use the `.cmd` files in `scripts/` instead.
+Copy `.env.example` to `.env`. The reliable first-run defaults are:
 
-## Optional PostgreSQL Loading
+```text
+MARKET_INTEL_JOB_SOURCE_MODE=curated
+MARKET_INTEL_COURSE_SOURCE_MODE=hybrid
+MARKET_INTEL_CERTIFICATION_SOURCE_MODE=curated
+MARKET_INTEL_COURSE_SOURCE_LIMIT=200
+MARKET_INTEL_LOAD_TO_POSTGRES=false
+```
 
-The project runs without PostgreSQL by default. To load pipeline outputs into a local PostgreSQL warehouse, update `.env`:
+Optional live integrations:
+
+```text
+MARKET_INTEL_ADZUNA_APP_ID=
+MARKET_INTEL_ADZUNA_APP_KEY=
+MARKET_INTEL_ADZUNA_COUNTRY=us
+MARKET_INTEL_YOUTUBE_API_KEY=
+MARKET_INTEL_GITHUB_TOKEN=
+MARKET_INTEL_CREDENTIAL_ENGINE_API_KEY=
+```
+
+Important source modes:
+
+| Setting | Common values |
+| --- | --- |
+| `MARKET_INTEL_JOB_SOURCE_MODE` | `curated`, `adzuna`, `arbeitnow`, `remotive`, `hn`, `job_apis`, `all` |
+| `MARKET_INTEL_COURSE_SOURCE_MODE` | `hybrid`, `microsoft`, `freecodecamp`, `github_learning`, `official_live`, `all` |
+| `MARKET_INTEL_CERTIFICATION_SOURCE_MODE` | `curated`, `freecodecamp`, `credential_engine`, `all` |
+
+`all` modes make live network calls and may return different counts or partial results. Connector status is recorded in `logs/source_runs.csv`, including row count, duration, error type, and timestamp.
+
+The dashboard provides country, city, and annual salary filters for India, the United States, United Kingdom, Ireland, Germany, and United Arab Emirates. The curated snapshot covers every market for a reliable first run. With Adzuna credentials configured, set `MARKET_INTEL_ADZUNA_COUNTRIES=us,gb,de,in` to collect the markets supported by that API; Arbeitnow, Remotive, and HN can contribute additional international or remote records.
+
+Salary ranges stay in the posting's local currency (`INR`, `USD`, `GBP`, `EUR`, or `AED`). Select a country before applying a salary band. SkillSync does not perform exchange-rate or purchasing-power conversion, so it does not rank salaries across currencies.
+
+## PostgreSQL, dbt, And Power BI
+
+To load a local PostgreSQL warehouse:
 
 ```text
 MARKET_INTEL_LOAD_TO_POSTGRES=true
 MARKET_INTEL_DB_URL=postgresql://postgres:<your-password>@localhost:5432/job_market_intel
 ```
 
-Then run:
+Then run `python pipeline.py`. The loader writes validated records to the `market_intel` schema. Rows with missing required values, duplicate identities or URLs, or invalid salary ranges are written to `data/processed/*_quarantine_<run_id>.csv`.
 
-```powershell
-python pipeline.py
-```
+The default quality gate blocks warehouse loading when a check has `status=fail` and `severity=high`. Its behavior is configurable through the `MARKET_INTEL_QUALITY_GATE_*` settings in `.env.example`.
 
-The loader creates tables under the `market_intel` schema.
-
-If you prefer Docker, start the included PostgreSQL service first:
-
-```powershell
-docker compose up -d postgres
-```
-
-The Docker database uses the credentials in `docker-compose.yml`.
-
-## Source Modes
-
-The default `.env.example` uses curated technology jobs and deterministic learning resources so the first run clears the dashboard sample-size check without depending on live APIs:
-
-```text
-MARKET_INTEL_JOB_SOURCE_MODE=curated
-MARKET_INTEL_COURSE_SOURCE_MODE=hybrid
-MARKET_INTEL_COURSE_SOURCE_LIMIT=200
-```
-
-Useful modes:
-
-| Setting | Options |
-| --- | --- |
-| `MARKET_INTEL_JOB_SOURCE_MODE` | `curated`, `seed`, `adzuna`, `arbeitnow`, `remotive`, `hn`, `job_apis`, `all` |
-| `MARKET_INTEL_COURSE_SOURCE_MODE` | `hybrid`, `open_catalog`, `vendor_docs`, `university_open`, `youtube`, `microsoft`, `freecodecamp`, `github_learning`, `official_live`, `all` |
-| `MARKET_INTEL_CERTIFICATION_SOURCE_MODE` | `curated`, `freecodecamp`, `credential_engine`, `all` |
-
-`curated` certification mode is the default. It uses the local AWS, Microsoft, and Google Cloud catalog plus a freeCodeCamp curriculum snapshot, so a fresh clone does not need network access. `freecodecamp` verifies tracks against the official GitHub curriculum index. `credential_engine` and `all` query Credential Engine only when `MARKET_INTEL_CREDENTIAL_ENGINE_API_KEY` is set.
-
-Credential Engine's Registry Search API is not anonymous: it requires a Credential Engine account, approval for Graph Search API access, and an API key. The integration is intentionally optional and limited to a small real-time query rather than bulk collection.
-
-More detailed local run notes are in [docs/runbook.md](docs/runbook.md).
-
-## Airflow Orchestration
-
-The project includes a local Airflow DAG for a more realistic data-engineering workflow. `scheduler.py` remains as a simple fallback for users who do not want Docker orchestration.
-
-```powershell
-docker compose -f docker-compose.yml -f docker-compose.airflow.yml --profile airflow up --build
-```
-
-Open `http://localhost:8080`, log in with `admin` / `admin`, and trigger `skillsync_market_intel_pipeline`.
-
-The DAG runs ingestion, transformation, quality checks, PostgreSQL loading, dbt models/tests, and Power BI export in dependency order.
-
-## Scheduling
-
-Use `scheduler.py` for repeated pipeline runs. It defaults to one run every 1,440 minutes (daily), controlled by `MARKET_INTEL_SCHEDULE_INTERVAL_MINUTES` in `.env`. Logs are written to `logs/scheduler.log`.
-
-For production-style scheduling, run `pipeline.py` through Windows Task Scheduler, cron, or another scheduler of your choice.
-
-## Testing
-
-Run the test suite and smoke check before pushing changes:
-
-```powershell
-python -m unittest discover -s tests
-python scripts\smoke_check.py
-```
-
-The tests cover ingestion, skill extraction, scoring, source confidence, O*NET evidence, data quality, and Power BI star-schema relationships.
-
-Validate the frontend separately:
-
-```powershell
-cd frontend
-npm.cmd audit --omit=dev
-npm.cmd run typecheck
-npm.cmd run lint
-npm.cmd run build
-```
-
-## FastAPI
-
-Start the API with:
-
-```powershell
-.\scripts\run_api.ps1
-```
-
-Open `http://127.0.0.1:8000/docs` for the interactive API documentation.
-
-Main endpoints include `/health`, `/runs`, `/source-runs`, `/scheduler`, `/kpis`, `/skill-gaps`, `/skill-trends`, `/weekly-reports`, `/jobs`, `/courses`, `/certifications`, `/practice-projects`, `/quality`, and `/sources`. Market endpoints accept `source_view=demo|live|curated|all`.
-
-## Next.js Frontend
-
-Start FastAPI, then start the frontend with:
-
-```powershell
-.\scripts\run_dashboard.ps1
-```
-
-Open `http://127.0.0.1:3000/`.
-
-Pages include a public landing page, Overview, Skill Explorer and skill detail, Market Trends, Weekly Briefings, Practice Projects, Certifications, Data Quality, Sources, Pipeline Runs, and Methodology. The data-scope control switches between demo-safe, live-only, curated, and all-source views without rewriting pipeline outputs.
-
-The previous Streamlit interface is kept as an explicit fallback:
-
-```powershell
-.\scripts\run_streamlit_dashboard.ps1
-```
-
-Open `http://127.0.0.1:8501/`. With Docker, use `docker compose --profile legacy up streamlit-dashboard`.
-
-## dbt Analytics Layer
-
-The dbt project turns the pipeline tables into a tested star schema:
-
-- Staging: stg_jobs and stg_courses.
-- Intermediate: int_skill_mentions.
-- Facts: job skill mentions, course skill coverage, and skill trend history.
-- Dimensions: skill, role, location, source, and time.
-- Marts: skill opportunity, role-skill demand, and role readiness inputs.
-
-Run it against the Docker PostgreSQL warehouse:
+Run the dbt project against the Compose warehouse:
 
 ```powershell
 docker compose --profile analytics run --rm dbt build
 docker compose --profile analytics run --rm dbt docs generate
-docker compose --profile analytics run --rm -p 8081:8080 dbt docs serve --host 0.0.0.0 --port 8080
 ```
 
-The pipeline loader and dbt must point to the same PostgreSQL instance. The default Compose settings already do this. If `MARKET_INTEL_DOCKER_DB_URL` points to PostgreSQL on the Windows host, set `DBT_POSTGRES_HOST`, `DBT_POSTGRES_PORT`, `DBT_POSTGRES_USER`, `DBT_POSTGRES_PASSWORD`, and `DBT_POSTGRES_DB` to that same database before running dbt.
+The dbt model contains:
 
-The dbt build covers staging, intermediate models, dimensions, facts, and marts with null, uniqueness, accepted-value, and relationship tests.
+- Facts: job skill mentions, course skill coverage, and skill trend history.
+- Dimensions: skill, role, location, source, and time.
+- Marts: skill opportunity, role-skill demand, and role-readiness inputs.
+- Tests: null, uniqueness, accepted-value, and relationship checks.
 
-## Power BI Dashboard
+Power BI has two export modes:
 
-Run `python export_powerbi.py`, then import the star-schema CSV files from `powerbi/export/` into Power BI Desktop.
+- **Canonical:** `docker compose --profile analytics up --build powerbi-dbt-export` exports tested dbt relations.
+- **Offline fallback:** `python export_powerbi.py` builds the same file contract from the latest completed processed run.
 
-Dashboard build instructions, relationships, and DAX measures are documented in [powerbi/README.md](powerbi/README.md).
+Open the PBIP under `powerbi/` and set `PowerBIExportPath` to the clone's absolute `powerbi/export` directory on first use. See [powerbi/README.md](powerbi/README.md) for relationships, DAX measures, refresh steps, and screenshots.
 
-## GitHub Practice Recommender
+## API And Product Pages
 
-On the Practice Projects page, select one skill to find open-source work in recently active repositories tagged with that GitHub topic. Results prefer good first issue, then help wanted, and exclude pull requests.
+FastAPI exposes health, run history, connector status, KPIs, skill gaps, trends, weekly reports, jobs, courses, certifications, practice projects, quality results, and source metadata. Interactive documentation is available at `/docs`.
 
-Public requests work without authentication. For a higher rate limit, add this to your local .env file:
+The Next.js application includes:
 
-    MARKET_INTEL_GITHUB_TOKEN=your_token_here
+- Market overview and role-family filters.
+- Skill explorer and skill detail pages.
+- Historical trends and weekly market briefings.
+- Learning and certification paths.
+- GitHub practice-project recommendations.
+- Source, quality, and pipeline-run pages.
+- Methodology and confidence definitions.
 
-The token is optional, read only from the environment, and must not be committed. Responses are cached for 15 minutes. A live issue is a practice lead, not a guarantee that the task is still suitable or maintained.
+Market endpoints and pages support `demo`, `live`, `curated`, and `all` data scopes. Source confidence labels are `live_verified`, `live_broad`, `curated_demo`, `fallback_learning`, and `test_source`.
 
-## Data Quality Checks
+## Scoring And Reference Data
 
-The quality layer flags common issues before the dashboard is used, including low sample sizes, unexpected source domains, stale job postings, salary anomalies, duplicate records, reused course URLs, and rows where no skills were extracted.
-
-## Known Limitations
-
-- Live job collection uses documented JSON APIs rather than job-board HTML scraping. API schemas, rate limits, and availability can still change.
-- HN Who's Hiring posts are user-authored and semi-structured, so the connector keeps top-level technology-role posts and labels them `live_broad`.
-- YouTube uses the YouTube Data API only when `MARKET_INTEL_YOUTUBE_API_KEY` is configured; otherwise it uses local YouTube learning fallback records.
-- PostgreSQL loading is optional and depends on Docker or a reachable local PostgreSQL database.
-- GitHub issues can be closed or relabeled after retrieval, and unauthenticated API access has lower rate limits.
-
-More notes are in:
-
-- [docs/project_notes.md](docs/project_notes.md)
-- [docs/source_notes.md](docs/source_notes.md)
-- [docs/methodology.md](docs/methodology.md)
-- [docs/runbook.md](docs/runbook.md)
-- [docs/roadmap.md](docs/roadmap.md)
-
-## Skill Opportunity Index
-
-The main ranking metric is the Skill Opportunity Index:
-
-```text
-Skill Opportunity Index =
-Demand Score
-+ Growth Score, usually from O*NET occupation outlook
-+ Salary Premium Score, usually from O*NET wage medians
-- Course Supply Score
-- Saturation Score
-```
-
-The output is scaled from 0 to 100:
+The Skill Opportunity Index is scaled to 0-100:
 
 ```text
 50
@@ -498,65 +321,60 @@ The output is scaled from 0 to 100:
 - 0.15 * saturation_score
 ```
 
-Inputs:
+Demand and course supply come from the current dataset. O*NET occupation mappings and BLS wage and employment projections support growth and salary inputs where a clean mapping exists; maintained fallbacks are used otherwise. The extraction taxonomy remains project-defined and rule-based.
 
-- `demand_score`: calculated from job postings for the current run.
-- `course_supply_score`: calculated from course listings for the current run.
-- Salary premium score uses BLS median wages for mapped occupations, then posting salary ranges or a maintained fallback.
-- Growth score uses numeric BLS employment projections for mapped occupations, then a maintained fallback.
-- `saturation_score`: a rough signal for whether the skill is crowded or more of a basic requirement.
+Detailed definitions, attribution, and caveats are in [docs/methodology.md](docs/methodology.md).
 
-Labels:
+## Testing
 
-- `High-value`: worth paying attention to.
-- `Good bet`: useful and still has room in the market.
-- `Balanced`: useful, but not clearly under-supplied.
-- `Lower priority`: weaker demand, high saturation, or course-heavy.
+```powershell
+python -m unittest discover -s tests
+python scripts\smoke_check.py
 
-The reason for this metric is simple: the most common skill is not always the best skill to learn next. A high-demand skill with plenty of courses may be less interesting than a growing skill with fewer learning resources.
+cd frontend
+npm.cmd audit --omit=dev
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd run build
+```
 
-## Skill Trend History
+GitHub Actions runs Python tests, a deterministic ETL run, the Power BI export, Compose validation, frontend checks, and a PostgreSQL-backed dbt build.
 
-Every pipeline run writes a `skill_trend_history` snapshot with:
+## Security
 
-- `run_id`
-- `run_timestamp`
-- `source_name`
-- `skill`
-- `job_count`
-- `course_count`
-- `salary_min_avg`
-- `salary_max_avg`
-- `location`
-- `role_category`
+- Secrets are read from environment variables and `.env` is ignored by Git.
+- CORS origins are configurable.
+- Docker application containers run as non-root users.
+- API endpoints are intentionally unauthenticated for the local portfolio demo.
+- Default database and Airflow credentials must be replaced before deployment.
 
-After multiple runs, the dashboard and API can answer trend questions such as:
+See [SECURITY.md](SECURITY.md) for the supported scope and reporting guidance.
 
-- Python demand over time.
-- SQL demand over time.
-- Power BI vs Tableau demand.
-- AWS vs Azure vs GCP cloud demand.
-- GenAI, LLM, Responsible AI, or NLP skill growth.
-- Airflow, dbt, Spark, and Databricks demand by role category.
+## Known Limitations
 
-The trend table is split by `location` and `role_category`, so Power BI can compare skill demand across markets and job tracks instead of showing one global count.
+- The included dataset is demo-scale and must not be presented as representative labor-market research.
+- The bundled market rows are curated examples for repeatable demonstrations, not a representative sample of each national labor market.
+- Salary filters exclude postings without salary data. Values remain in local currency and are not normalized for exchange rates, taxes, or purchasing power.
+- Live APIs can change schema, enforce rate limits, time out, or return partial results.
+- HN Who's Hiring is semi-structured and therefore labeled `live_broad`.
+- YouTube falls back to local learning records when no API key is configured.
+- Skill extraction and role classification are rules-based; ambiguous wording can produce false positives or missed skills.
+- O*NET mappings support the methodology but do not make every technology-to-occupation relationship authoritative.
+- Historical trend claims become meaningful only after several comparable scheduled runs.
+- The offline pandas Power BI model is a convenience fallback; dbt is the canonical analytical model.
+- Authentication, authorization, rate limiting, managed secrets, HTTPS, and production monitoring are outside the current local-demo scope.
 
-The pipeline appends summary metadata to `logs/pipeline_runs.csv`. It also writes one row per connector to `logs/source_runs.csv`, recording status, row count, duration, error type, and timestamps. The Pipeline Runs page and `/source-runs` endpoint expose that activity so a failed live source is visible even when the rest of the run succeeds.
+## Additional Documentation
 
-## Learning And Certification Path
+- [Runbook](docs/runbook.md)
+- [Methodology](docs/methodology.md)
+- [Source notes](docs/source_notes.md)
+- [Project notes](docs/project_notes.md)
+- [Roadmap](docs/roadmap.md)
+- [Usability test plan](docs/usability-test-plan.md)
+- [Power BI guide](powerbi/README.md)
+- [Security policy](SECURITY.md)
 
-The dashboard also has a learning page:
+## License
 
-- Recommended certifications by skill, provider, provenance, verification date, cost type, target role, and recommendation score.
-- Related freeCodeCamp, GitHub learning-path, YouTube, Microsoft Learn, vendor-doc, university, and open-course resources.
-- Market context for selected skills, including opportunity index, job demand, course supply, and target roles.
-
-This page is meant to answer: "If this skill looks useful, what should I study or certify in next?"
-
-## Reference data
-
-The extraction taxonomy is project-defined. Exact technology matches are checked against O*NET Software Skills 30.3 and separated from broader occupation mappings. BLS supplies wage and employment-projection inputs. See [docs/methodology.md](docs/methodology.md) for definitions, limitations, source links, and attribution.
-
-## Roadmap
-
-Planned work is tracked in [docs/roadmap.md](docs/roadmap.md).
+This project is available under the [MIT License](LICENSE).

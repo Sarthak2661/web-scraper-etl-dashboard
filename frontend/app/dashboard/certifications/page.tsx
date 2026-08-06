@@ -2,13 +2,14 @@ import { BadgeCheck, CircleDollarSign, GraduationCap, Sparkles } from "lucide-re
 import { CertificationTable } from "@/components/certification-table";
 import { MetricCard, PageHeader, Panel } from "@/components/ui";
 import { apiGetSafe } from "@/lib/api";
-import { readRoleFamily, readScope, scopeQuery } from "@/lib/scope";
+import { readJobFilters, readRoleFamily, readScope, scopeQuery, type DashboardSearchParams } from "@/lib/scope";
 import type { Certification } from "@/lib/types";
 
-export default async function CertificationsPage({ searchParams }: { searchParams: Promise<{ scope?: string; role?: string }> }) {
+export default async function CertificationsPage({ searchParams }: { searchParams: DashboardSearchParams }) {
   const scope = await readScope(searchParams);
   const roleFamily = await readRoleFamily(searchParams);
-  const certifications = await apiGetSafe<Certification[]>(`/certifications?limit=1000&${scopeQuery(scope, roleFamily)}`, []);
+  const jobFilters = await readJobFilters(searchParams);
+  const certifications = await apiGetSafe<Certification[]>(`/certifications?limit=1000&${scopeQuery(scope, roleFamily, jobFilters)}`, []);
   const free = certifications.filter((item) => item.free_or_paid === "Free").length;
   const providers = new Set(certifications.map((item) => item.provider)).size;
   const average = certifications.length ? Math.round(certifications.reduce((sum, item) => sum + item.recommendation_score, 0) / certifications.length) : 0;

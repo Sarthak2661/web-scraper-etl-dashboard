@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import subprocess
 
 from airflow import DAG
+from airflow.exceptions import AirflowFailException
 from airflow.operators.python import PythonOperator
 
 from pipeline import get_course_source, get_job_source
@@ -54,8 +55,8 @@ def postgres_load_task(**context) -> str:
     transformed = context["ti"].xcom_pull(task_ids="transform")
     quality = context["ti"].xcom_pull(task_ids="quality_checks")
     warehouse_status = load_postgres_if_enabled(
-        clean_jobs_path=transformed["clean_jobs"],
-        clean_courses_path=transformed["clean_courses"],
+        clean_jobs_path=quality["validated_jobs"],
+        clean_courses_path=quality["validated_courses"],
         skill_gap_path=transformed["skill_gap_summary"],
         skill_trend_path=transformed["skill_trend_history"],
         certification_path=transformed["certification_recommendations"],
@@ -69,7 +70,10 @@ def postgres_load_task(**context) -> str:
         skill_gap_path=transformed["skill_gap_summary"],
         skill_trend_path=transformed["skill_trend_history"],
         warehouse_status=warehouse_status,
+        quality_gate_status=quality["quality_gate"],
     )
+    if warehouse_status == "blocked_quality_gate":
+        raise AirflowFailException("PostgreSQL load blocked by the configured quality gate.")
     return warehouse_status
 
 

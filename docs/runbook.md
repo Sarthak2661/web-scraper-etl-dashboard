@@ -150,8 +150,9 @@ The DAG tasks are:
 1. `ingest` - collects job and course records and writes raw JSONL files.
 2. `transform` - creates cleaned jobs, courses, skill summary, trend history, and certification files.
 3. `quality_checks` - writes the data quality summary.
-4. `export_powerbi_files` - refreshes the CSV files in `powerbi/export/`.
-5. `optional_postgresql_load` - loads warehouse tables only when `MARKET_INTEL_LOAD_TO_POSTGRES=true`.
+4. `optional_postgresql_load` - loads validated warehouse tables when quality gates pass.
+5. `dbt_build_and_test` - builds and tests the canonical warehouse reporting model.
+6. `export_powerbi_files` - exports those dbt relations into the PBIP CSV contract.
 
 For PostgreSQL loading inside Docker, use this environment value:
 
@@ -160,6 +161,7 @@ MARKET_INTEL_LOAD_TO_POSTGRES=true
 ```
 
 The Airflow compose file points the warehouse URL at the Docker `postgres` service automatically.
+It defaults to curated jobs and hybrid courses, matching the standard Compose first-run behavior.
 
 ## dbt With A Host PostgreSQL Database
 

@@ -2,13 +2,14 @@ import { ArrowDownRight, ArrowUpRight, BookOpenCheck, BriefcaseBusiness, Calenda
 import { EmptyState, MetricCard, PageHeader, Panel } from "@/components/ui";
 import { apiGetSafe } from "@/lib/api";
 import { dateTime, integer } from "@/lib/format";
-import { readRoleFamily, readScope, scopeQuery } from "@/lib/scope";
+import { readJobFilters, readRoleFamily, readScope, scopeQuery, type DashboardSearchParams } from "@/lib/scope";
 import type { WeeklyReport } from "@/lib/types";
 
-export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ scope?: string; role?: string }> }) {
+export default async function ReportsPage({ searchParams }: { searchParams: DashboardSearchParams }) {
   const scope = await readScope(searchParams);
   const roleFamily = await readRoleFamily(searchParams);
-  const query = scopeQuery(scope, roleFamily);
+  const jobFilters = await readJobFilters(searchParams);
+  const query = scopeQuery(scope, roleFamily, jobFilters);
   const reports = await apiGetSafe<WeeklyReport[]>(`/weekly-reports?limit=12&${query}`, []);
   const latest = reports[0];
 

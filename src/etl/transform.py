@@ -7,6 +7,7 @@ from typing import Iterable
 
 import pandas as pd
 
+from src.etl.io import parse_run_timestamp
 from src.ingestion.base import RawRecord
 from src.analytics.onet_reference import onet_growth_score, onet_profile_for_skill, onet_salary_score
 from src.analytics.source_confidence import confidence_for_source
@@ -16,6 +17,7 @@ from src.domain.technology import (
     technology_skill_role_families,
     technology_skill_target_roles,
 )
+from src.domain.locations import normalize_market_location
 
 
 
@@ -213,6 +215,12 @@ def normalize_job_postings(records: Iterable[RawRecord]) -> pd.DataFrame:
     rows = []
     for record in records:
         item = record.payload
+        market_location = normalize_market_location(
+            item.get("location"),
+            country_code=item.get("country_code"),
+            country=item.get("country"),
+            city=item.get("city"),
+        )
         text = build_skill_text(
             item,
             ["title", "description", "company", "location", "remote_type"],
@@ -227,11 +235,15 @@ def normalize_job_postings(records: Iterable[RawRecord]) -> pd.DataFrame:
                 "title": item.get("title"),
                 "company": item.get("company"),
                 "location": item.get("location"),
+                "country_code": market_location.country_code,
+                "country": market_location.country,
+                "city": market_location.city,
                 "role_category": role.role_name,
                 "role_family": role.role_family,
                 "remote_type": item.get("remote_type"),
                 "salary_min": item.get("salary_min"),
                 "salary_max": item.get("salary_max"),
+                "salary_currency": item.get("salary_currency") or market_location.currency,
                 "posted_at": item.get("posted_at"),
                 "url": item.get("url"),
                 "skills": "|".join(match.skill for match in skill_matches),
@@ -415,6 +427,10 @@ def build_skill_trend_history(jobs_df: pd.DataFrame, courses_df: pd.DataFrame, r
         "salary_min_avg",
         "salary_max_avg",
         "location",
+        "country_code",
+        "country",
+        "city",
+        "salary_currency",
         "role_category",
         "role_family",
     ]
@@ -434,6 +450,10 @@ def build_skill_trend_history(jobs_df: pd.DataFrame, courses_df: pd.DataFrame, r
                     "source_name": job.get("source_name") or "unknown",
                     "skill": skill,
                     "location": job.get("location") or "Unknown",
+                    "country_code": job.get("country_code") or "",
+                    "country": job.get("country") or "",
+                    "city": job.get("city") or "",
+                    "salary_currency": job.get("salary_currency") or "",
                     "role_category": job.get("role_category") or infer_role_category(str(job.get("title") or "")),
                     "role_family": job.get("role_family") or infer_role_family(str(job.get("title") or "")),
                     "salary_min": job.get("salary_min"),
@@ -448,7 +468,7 @@ def build_skill_trend_history(jobs_df: pd.DataFrame, courses_df: pd.DataFrame, r
     exploded = pd.DataFrame(rows)
     grouped = (
         exploded.groupby(
-            ["run_id", "run_timestamp", "source_name", "skill", "location", "role_category", "role_family"],
+            ["run_id", "run_timestamp", "source_name", "skill", "location", "country_code", "country", "city", "salary_currency", "role_category", "role_family"],
             dropna=False,
         )
         .agg(
@@ -486,11 +506,8 @@ def infer_role_family(title: str) -> str:
 
 
 def _run_timestamp_from_id(run_id: str) -> str:
-    try:
-        timestamp = pd.to_datetime(run_id, format="%Y%m%d_%H%M%S", utc=True)
-    except (TypeError, ValueError):
-        return run_id
-    return timestamp.isoformat()
+    timestamp = parse_run_timestamp(run_id)
+    return timestamp.isoformat() if timestamp else run_id
 
 
 def _split_skills(skill_text: object) -> list[str]:

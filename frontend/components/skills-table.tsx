@@ -4,10 +4,11 @@ import Link from "next/link";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { useMemo, useState } from "react";
 import { currency, labelClass } from "@/lib/format";
-import { dashboardQuery } from "@/lib/scope";
+import { dashboardQuery, type JobFilters } from "@/lib/scope";
 import type { SkillGap } from "@/lib/types";
+import { DataTableRegion, EmptyState } from "@/components/ui";
 
-export function SkillsTable({ skills, scope = "all", roleFamily = "" }: { skills: SkillGap[]; scope?: string; roleFamily?: string }) {
+export function SkillsTable({ skills, scope = "all", roleFamily = "", jobFilters = { location: "" } }: { skills: SkillGap[]; scope?: string; roleFamily?: string; jobFilters?: JobFilters }) {
   const categories = ["All categories", ...Array.from(new Set(skills.map((item) => item.category))).sort()];
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All categories");
@@ -26,19 +27,19 @@ export function SkillsTable({ skills, scope = "all", roleFamily = "" }: { skills
         <label className="range-field"><span>Minimum score</span><input type="range" min="0" max="100" value={minimum} onChange={(event) => setMinimum(Number(event.target.value))} /><strong>{minimum}</strong></label>
       </div>
       <div className="table-meta"><span>{filtered.length} skills</span><span>Click a skill for jobs, courses, scoring inputs, and wage evidence.</span></div>
-      <div className="data-table-wrap">
+      {filtered.length ? <DataTableRegion label="Filtered skill opportunity results">
         <table className="data-table">
           <thead><tr><th>Skill</th><th>Demand</th><th>Supply</th><th>Opportunity</th><th>Wage evidence</th><th>Direction</th></tr></thead>
           <tbody>{filtered.map((item) => (
             <tr key={item.skill}>
-              <td><Link className="row-link" href={`/dashboard/skills/${encodeURIComponent(item.skill)}?${dashboardQuery(scope, roleFamily)}`}><strong>{item.skill}</strong><small>{item.category}</small></Link></td>
+              <td><Link className="row-link" href={`/dashboard/skills/${encodeURIComponent(item.skill)}?${dashboardQuery(scope, roleFamily, jobFilters)}`}><strong>{item.skill}</strong><small>{item.category}</small></Link></td>
               <td>{item.job_demand}</td><td>{item.course_supply}</td>
-              <td><span className={labelClass(item.opportunity_label)}>{item.opportunity_index} · {item.opportunity_label}</span></td>
+              <td><span className={labelClass(item.opportunity_label)}>{item.opportunity_index} / 100 - {item.opportunity_label}</span></td>
               <td>{currency(item.onet_wage_median_annual)}</td><td>{item.market_direction}</td>
             </tr>
           ))}</tbody>
         </table>
-      </div>
+      </DataTableRegion> : <EmptyState title="No skills match these filters" body="Clear the search, choose another category, or lower the minimum opportunity score." action={<button type="button" className="button secondary" onClick={() => { setQuery(""); setCategory("All categories"); setMinimum(0); }}>Reset table filters</button>} />}
     </>
   );
 }

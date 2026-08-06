@@ -3,13 +3,14 @@ import { PageHeader, MetricCard, Panel } from "@/components/ui";
 import { TrendLab } from "@/components/trend-lab";
 import { apiGetSafe } from "@/lib/api";
 import { dateTime, integer } from "@/lib/format";
-import { readRoleFamily, readScope, scopeQuery } from "@/lib/scope";
+import { readJobFilters, readRoleFamily, readScope, scopeQuery, type DashboardSearchParams } from "@/lib/scope";
 import type { Kpis, Trend } from "@/lib/types";
 
-export default async function TrendsPage({ searchParams }: { searchParams: Promise<{ scope?: string; role?: string }> }) {
+export default async function TrendsPage({ searchParams }: { searchParams: DashboardSearchParams }) {
   const scope = await readScope(searchParams);
   const roleFamily = await readRoleFamily(searchParams);
-  const query = scopeQuery(scope, roleFamily);
+  const jobFilters = await readJobFilters(searchParams);
+  const query = scopeQuery(scope, roleFamily, jobFilters);
   const [trends, kpis] = await Promise.all([apiGetSafe<Trend[]>(`/skill-trends?limit=10000&${query}`, []), apiGetSafe<Partial<Kpis>>(`/kpis?${query}`, {})]);
   const seriesMap = new Map<string, Trend>();
   for (const row of trends) {
