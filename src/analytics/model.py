@@ -84,6 +84,23 @@ def latest_dataset_paths() -> dict[str, str | None]:
     }
 
 
+def latest_dataset_catalog() -> dict[str, dict[str, str] | None]:
+    run_id = latest_run_id()
+    return {
+        dataset: (
+            {
+                "dataset": dataset,
+                "run_id": run_id or "",
+                "filename": path.name,
+                "download_url": f"/datasets/{dataset}/download?run_id={run_id}",
+            }
+            if (path := latest_processed_file(dataset, run_id=run_id))
+            else None
+        )
+        for dataset in DATASET_NAMES.values()
+    }
+
+
 def build_kpis(outputs: dict[str, pd.DataFrame]) -> dict[str, Any]:
     jobs = outputs["jobs"]
     courses = outputs["courses"]

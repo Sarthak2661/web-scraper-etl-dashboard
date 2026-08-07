@@ -3,13 +3,13 @@
 [![CI](https://github.com/Sarthak2661/SkillSync/actions/workflows/ci.yml/badge.svg)](https://github.com/Sarthak2661/SkillSync/actions/workflows/ci.yml)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
 ![Docker Ready](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)
-![Release v2.0](https://img.shields.io/badge/release-v2.0-2E7D32)
+![Release v2.5](https://img.shields.io/badge/release-v2.5-2E7D32)
 
 SkillSync is a technology labor-market intelligence application. It collects job postings and learning resources, extracts role and skill signals, validates each pipeline run, and turns the results into dashboards, APIs, warehouse models, and historical trend data.
 
 The current scope covers data, software engineering, AI/ML, cloud and platform engineering, databases, cybersecurity, IT operations, and technology consulting. It is designed for learners and job seekers who want evidence for what to learn next, and as a portfolio demonstration of production-minded data engineering and analytics.
 
-See [docs/release-v2.0.md](docs/release-v2.0.md) for the current release checklist.
+See the [v2.5 release](https://github.com/Sarthak2661/SkillSync/releases/tag/v2.5) for the current release notes and verification summary.
 
 ## The Problem
 
@@ -242,6 +242,9 @@ MARKET_INTEL_ADZUNA_COUNTRY=us
 MARKET_INTEL_YOUTUBE_API_KEY=
 MARKET_INTEL_GITHUB_TOKEN=
 MARKET_INTEL_CREDENTIAL_ENGINE_API_KEY=
+MARKET_INTEL_PRACTICE_RATE_LIMIT_ENABLED=true
+MARKET_INTEL_PRACTICE_RATE_LIMIT_REQUESTS=30
+MARKET_INTEL_PRACTICE_RATE_LIMIT_WINDOW_SECONDS=60
 ```
 
 Important source modes:
@@ -257,6 +260,8 @@ Important source modes:
 The dashboard provides country, city, and annual salary filters for India, the United States, United Kingdom, Ireland, Germany, and United Arab Emirates. The curated snapshot covers every market for a reliable first run. With Adzuna credentials configured, set `MARKET_INTEL_ADZUNA_COUNTRIES=us,gb,de,in` to collect the markets supported by that API; Arbeitnow, Remotive, and HN can contribute additional international or remote records.
 
 Salary ranges stay in the posting's local currency (`INR`, `USD`, `GBP`, `EUR`, or `AED`). Select a country before applying a salary band. SkillSync does not perform exchange-rate or purchasing-power conversion, so it does not rank salaries across currencies.
+
+Country selectors also show sample confidence. Fewer than 10 retained postings are marked `demo only`; larger samples progress through `limited`, `directional`, and `broader` labels. These labels describe collected sample size, not statistical representativeness.
 
 ## PostgreSQL, dbt, And Power BI
 
@@ -295,6 +300,8 @@ Open the PBIP under `powerbi/` and set `PowerBIExportPath` to the clone's absolu
 ## API And Product Pages
 
 FastAPI exposes health, run history, connector status, KPIs, skill gaps, trends, weekly reports, jobs, courses, certifications, practice projects, quality results, and source metadata. Interactive documentation is available at `/docs`.
+
+`/runs/latest` and `/datasets` return dataset names, run IDs, filenames, and API download links rather than host filesystem paths. CSV downloads use the allow-listed `/datasets/{dataset_name}/download` route. The GitHub-backed practice endpoint has a configurable in-process rate limit; use an API gateway or reverse proxy for distributed production throttling.
 
 The Next.js application includes:
 
@@ -336,7 +343,10 @@ npm.cmd audit --omit=dev
 npm.cmd run typecheck
 npm.cmd run lint
 npm.cmd run build
+npm.cmd run test:e2e
 ```
+
+The Playwright suite uses an installed Chrome browser locally and covers landing-to-dashboard navigation, country and salary filtering, and the path from a skill signal to its learning evidence. CI installs Chromium and runs the same journeys against a deterministic local API fixture. On a machine without Chrome, install Chromium with `npx playwright install chromium`, set `PLAYWRIGHT_BUNDLED_CHROMIUM=true`, and rerun the suite.
 
 GitHub Actions runs Python tests, a deterministic ETL run, the Power BI export, Compose validation, frontend checks, and a PostgreSQL-backed dbt build.
 

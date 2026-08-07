@@ -10,11 +10,12 @@ const fallback: Kpis = { run_id: "", job_postings: 0, course_listings: 0, unique
 
 export default async function LandingPage() {
   const kpis = await apiGetSafe<Kpis>("/kpis", fallback);
+  const apiDocsUrl = process.env.SKILLSYNC_PUBLIC_API_DOCS_URL ?? "http://127.0.0.1:8000/docs";
   return (
     <main className="landing">
       <nav className="site-nav">
         <Link href="/" className="brand"><span className="brand-mark"><BarChart3 size={17} /></span><span>SkillSync</span></Link>
-        <div className="site-links"><Link href="/dashboard/reports">Weekly briefings</Link><Link href="/methodology">Methodology</Link><Link href="/dashboard/sources">Sources</Link><a href="http://127.0.0.1:8000/docs" target="_blank" rel="noreferrer">API</a></div>
+        <div className="site-links"><Link href="/dashboard/reports">Weekly briefings</Link><Link href="/methodology">Methodology</Link><Link href="/dashboard/sources">Sources</Link><a href={apiDocsUrl} target="_blank" rel="noreferrer">API</a></div>
         <Link className="button secondary" href="/dashboard">Open dashboard <ArrowRight size={15} /></Link>
       </nav>
 

@@ -28,6 +28,10 @@ powerbi/export/
 powerbi/**/.pbi/
 powerbi/**/DAXQueries/
 
+# Frontend test artifacts
+frontend/playwright-report/
+frontend/test-results/
+
 # Streamlit cache
 .streamlit/
 .streamlit_cache/

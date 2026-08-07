@@ -212,6 +212,8 @@ export type JobFacets = {
     salary_records: number;
     salary_min?: number | null;
     salary_max?: number | null;
+    sample_confidence: "demo_only" | "limited" | "directional" | "broader";
+    sample_note: string;
     cities: Array<{ city: string; job_count: number }>;
   }>;
   locations: Array<{ location: string; job_count: number }>;

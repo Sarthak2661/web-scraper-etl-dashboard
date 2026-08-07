@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     github_updated_within_days: int = 180
     github_learning_path_limit: int = 10
     github_learning_path_min_stars: int = 10
+    practice_rate_limit_enabled: bool = True
+    practice_rate_limit_requests: int = 30
+    practice_rate_limit_window_seconds: int = 60
     certification_source_mode: str = "curated"
     credential_engine_api_key: str | None = None
     credential_engine_api_url: str = "https://apps.credentialengine.org/assistant/search/ctdl"

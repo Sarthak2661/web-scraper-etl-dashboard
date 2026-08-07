@@ -26,6 +26,13 @@ class SettingsTests(unittest.TestCase):
 
         self.assertEqual(settings.powerbi_export_source, "processed")
 
+    def test_practice_rate_limit_defaults_are_safe_for_local_deployment(self) -> None:
+        settings = Settings()
+
+        self.assertTrue(settings.practice_rate_limit_enabled)
+        self.assertEqual(settings.practice_rate_limit_requests, 30)
+        self.assertEqual(settings.practice_rate_limit_window_seconds, 60)
+
 
 if __name__ == "__main__":
     unittest.main()

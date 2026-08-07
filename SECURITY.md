@@ -28,5 +28,10 @@ SkillSync is a portfolio and local-development project. The default Docker, Post
 credentials are not production secrets. Replace them, restrict network exposure, configure HTTPS,
 and add authentication before deploying the services to a public environment.
 
+The GitHub-backed practice endpoint has a small in-process rate limit for local and single-instance
+deployments. Public multi-instance deployments should enforce shared rate limits at an API gateway
+or reverse proxy. Dataset APIs expose allow-listed CSV downloads and do not return host filesystem
+paths.
+
 Never commit `.env` files, API keys, database passwords, access tokens, resumes, or scraped personal
 data. If a credential is exposed, revoke it before removing it from Git history.

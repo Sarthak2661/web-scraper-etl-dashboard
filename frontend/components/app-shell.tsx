@@ -39,6 +39,13 @@ const scopeLabels: Record<string, string> = {
   all: "All collected sources",
 };
 
+const sampleConfidenceLabels: Record<string, string> = {
+  demo_only: "demo only",
+  limited: "limited sample",
+  directional: "directional",
+  broader: "broader sample",
+};
+
 const salaryBands: Record<string, number[]> = {
   IN: [500000, 1000000, 1500000, 2000000, 3000000, 4000000, 5000000, 7500000],
   US: [50000, 75000, 100000, 125000, 150000, 175000, 200000, 250000],
@@ -197,7 +204,7 @@ export function AppShell({ children, apiReady, runId, jobFacets }: { children: R
                 <summary><MapPin size={14} /> Location & salary</summary>
                 <div className="advanced-filter-panel">
                   <div className="advanced-filter-heading"><strong>Refine job results</strong><span>{selectedMarket?.salary_records ?? jobFacets.salary_records} postings include salary data</span></div>
-                  <label className="filter-control"><span><MapPin size={13} /> Country</span><select value={country} onChange={(event) => changeCountry(event.target.value)}><option value="">Choose a country</option>{jobFacets.countries.map((market) => <option key={market.country_code} value={market.country_code}>{market.country} ({market.job_count})</option>)}</select></label>
+                  <label className="filter-control"><span><MapPin size={13} /> Country</span><select value={country} onChange={(event) => changeCountry(event.target.value)}><option value="">Choose a country</option>{jobFacets.countries.map((market) => <option key={market.country_code} value={market.country_code}>{market.country} ({market.job_count}, {sampleConfidenceLabels[market.sample_confidence]})</option>)}</select></label>
                   <label className="filter-control"><span>City</span><select value={city} onChange={(event) => changeCity(event.target.value)} disabled={!selectedMarket}><option value="">All cities</option>{selectedMarket?.cities.map((item) => <option key={item.city} value={item.city}>{item.city} ({item.job_count})</option>)}</select></label>
                   <div className="salary-filter-grid">
                     <label className="filter-control"><span><CircleDollarSign size={13} /> Minimum</span><select value={salaryMin} onChange={(event) => changeSalaryMinimum(event.target.value)} disabled={!selectedMarket}><option value="">No minimum</option>{salaryOptions.map((amount) => <option key={amount} value={amount}>{formatSalary(amount, salaryCurrency)}</option>)}</select></label>

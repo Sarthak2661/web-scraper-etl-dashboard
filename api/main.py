@@ -4,12 +4,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 import pandas as pd
 
 from src.analytics.model import (
+    DATASET_NAMES,
     build_kpis,
     dataframe_to_records,
     filter_courses,
@@ -17,6 +19,7 @@ from src.analytics.model import (
     filter_skill_gaps,
     filter_skill_trends,
     latest_dataset_paths,
+    latest_dataset_catalog,
     latest_run_id,
     load_trend_history,
     load_latest_outputs,
@@ -32,6 +35,7 @@ from src.domain.technology import ROLE_FAMILIES
 from src.config.settings import settings
 from src.etl.io import latest_processed_file
 from src.etl.transform import build_skill_gap_summary
+from src.security.rate_limit import SlidingWindowRateLimiter
 
 
 app = FastAPI(
@@ -56,6 +60,7 @@ SOURCE_VIEW_NAMES = {
     "all": "All sources",
 }
 COUNTRY_ORDER = {code: index for index, code in enumerate(["IN", "US", "GB", "IE", "DE", "AE"])}
+PRACTICE_RATE_LIMITER = SlidingWindowRateLimiter()
 
 
 @dataclass(frozen=True)
@@ -196,7 +201,7 @@ def latest_run() -> dict[str, object]:
     outputs = load_latest_outputs()
     return {
         "run_id": latest_run_id(),
-        "datasets": latest_dataset_paths(),
+        "datasets": latest_dataset_catalog(),
         "record_counts": {name: int(len(df)) for name, df in outputs.items()},
     }
 
@@ -366,6 +371,7 @@ def job_facets(
                 "salary_records": int(len(salaries)),
                 "salary_min": int(salaries.min().min()) if not salaries.empty else None,
                 "salary_max": int(salaries.max().max()) if not salaries.empty else None,
+                **_sample_confidence(len(group)),
                 "cities": [{"city": name, "job_count": int(count)} for name, count in city_counts.items()],
             })
     return {
@@ -388,6 +394,28 @@ def _first_text(frame: pd.DataFrame, column: str) -> str:
     values = frame[column].dropna().astype(str)
     values = values[values.str.strip() != ""]
     return values.iloc[0] if not values.empty else ""
+
+
+def _sample_confidence(job_count: int) -> dict[str, str]:
+    if job_count < 10:
+        return {
+            "sample_confidence": "demo_only",
+            "sample_note": "Too few postings for market-level conclusions; use this view to test the filters.",
+        }
+    if job_count < 30:
+        return {
+            "sample_confidence": "limited",
+            "sample_note": "A limited sample that should be treated as illustrative, not representative.",
+        }
+    if job_count < 100:
+        return {
+            "sample_confidence": "directional",
+            "sample_note": "Useful for directional exploration, but not representative labor-market research.",
+        }
+    return {
+        "sample_confidence": "broader",
+        "sample_note": "A broader collected sample that still depends on source and time coverage.",
+    }
 
 
 @app.get("/jobs")
@@ -436,11 +464,30 @@ def certifications(
 
 @app.get("/practice-projects")
 def practice_projects(
+    request: Request,
     skill: str = Query(..., min_length=1, description="Skill topic, such as dbt or Airflow."),
     limit: int = Query(8, ge=1, le=20),
 ) -> dict[str, Any]:
     """Return recently updated, beginner-friendly issues from skill-tagged GitHub repositories."""
+    _enforce_practice_rate_limit(request)
     return asdict(recommend_practice_projects(skill=skill, limit=limit))
+
+
+def _enforce_practice_rate_limit(request: Request) -> None:
+    if not settings.practice_rate_limit_enabled:
+        return
+    client_host = request.client.host if request.client else "unknown"
+    retry_after = PRACTICE_RATE_LIMITER.retry_after(
+        key=client_host,
+        limit=settings.practice_rate_limit_requests,
+        window_seconds=settings.practice_rate_limit_window_seconds,
+    )
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail="Practice project requests are temporarily limited. Try again shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
 
 
 @app.get("/quality")
@@ -461,20 +508,23 @@ def sources(
 
 
 @app.get("/datasets")
-def datasets() -> dict[str, str | None]:
-    names = [
-        "job_postings_clean",
-        "course_listings_clean",
-        "skill_gap_summary",
-        "skill_trend_history",
-        "certification_recommendations",
-        "quality_summary",
-    ]
-    run_id = latest_run_id()
-    return {
-        name: str(path) if (path := latest_processed_file(name, run_id=run_id)) else None
-        for name in names
-    }
+def datasets() -> dict[str, dict[str, str] | None]:
+    return latest_dataset_catalog()
+
+
+@app.get("/datasets/{dataset_name}/download")
+def download_dataset(
+    dataset_name: str,
+    run_id: str | None = Query(None, max_length=80, pattern=r"^[A-Za-z0-9_-]+$"),
+) -> FileResponse:
+    allowed_datasets = set(DATASET_NAMES.values())
+    if dataset_name not in allowed_datasets:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    selected_run = run_id or latest_run_id()
+    path = latest_processed_file(dataset_name, run_id=selected_run)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Dataset not found for this run.")
+    return FileResponse(path, media_type="text/csv", filename=path.name)
 
 
 @app.get("/role-families")
