@@ -1,5 +1,7 @@
 # SkillSync: Technology Job Market Intelligence
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Open_SkillSync-E4572E?style=for-the-badge&logo=vercel&logoColor=white)](https://skill-sync-ssmind.vercel.app/)
+
 [![CI](https://github.com/Sarthak2661/SkillSync/actions/workflows/ci.yml/badge.svg)](https://github.com/Sarthak2661/SkillSync/actions/workflows/ci.yml)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
 ![Docker Ready](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)
@@ -28,6 +30,8 @@ The data is suitable for demonstrating the engineering and analytical workflow. 
 
 ## Product Tour
 
+The screenshots below were captured from the [live Vercel deployment](https://skill-sync-ssmind.vercel.app/) using its current public data snapshot.
+
 ### Dashboard
 
 ![SkillSync Next.js dashboard](docs/screenshots/next_dashboard_desktop.png)
@@ -53,7 +57,7 @@ The data is suitable for demonstrating the engineering and analytical workflow. 
 
 ![SkillSync learning and certification path](docs/screenshots/learning_cert_path.png)
 
-![SkillSync quality page](docs/screenshots/logs&quality.png)
+![SkillSync data and methodology page](docs/screenshots/next_data_methodology.png)
 
 ![SkillSync FastAPI endpoints](docs/screenshots/FASTAPI%20endpoints.png)
 
