@@ -1,12 +1,13 @@
 ﻿from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from io import StringIO
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 import pandas as pd
 
@@ -18,7 +19,6 @@ from src.analytics.model import (
     filter_jobs,
     filter_skill_gaps,
     filter_skill_trends,
-    latest_dataset_paths,
     latest_dataset_catalog,
     latest_run_id,
     load_trend_history,
@@ -36,6 +36,11 @@ from src.config.settings import settings
 from src.etl.io import latest_processed_file
 from src.etl.transform import build_skill_gap_summary
 from src.security.rate_limit import SlidingWindowRateLimiter
+from src.warehouse.postgres import (
+    load_warehouse_dataset,
+    load_warehouse_run_history,
+    load_warehouse_source_runs,
+)
 
 
 app = FastAPI(
@@ -187,8 +192,8 @@ def root() -> dict[str, object]:
 
 @app.get("/health")
 def health() -> dict[str, object]:
-    paths = latest_dataset_paths()
-    missing = [name for name, path in paths.items() if path is None]
+    catalog = latest_dataset_catalog()
+    missing = [name for name, metadata in catalog.items() if metadata is None]
     return {
         "status": "ok" if not missing else "missing_data",
         "latest_run_id": latest_run_id(),
@@ -207,6 +212,10 @@ def latest_run() -> dict[str, object]:
 
 @app.get("/runs")
 def run_history(limit: int = Query(50, ge=1, le=500)) -> list[dict[str, Any]]:
+    if settings.read_from_postgres:
+        warehouse_runs = load_warehouse_run_history(limit)
+        if not warehouse_runs.empty:
+            return dataframe_to_records(warehouse_runs)
     path = PROJECT_ROOT / "logs" / "pipeline_runs.csv"
     if not path.exists():
         return []
@@ -222,6 +231,10 @@ def source_run_history(
     limit: int = Query(200, ge=1, le=2000),
     run_id: str | None = Query(None, description="Filter source activity by pipeline run ID."),
 ) -> list[dict[str, Any]]:
+    if settings.read_from_postgres:
+        warehouse_runs = load_warehouse_source_runs(limit, run_id=run_id)
+        if not warehouse_runs.empty:
+            return dataframe_to_records(warehouse_runs)
     path = PROJECT_ROOT / "logs" / "source_runs.csv"
     if not path.exists():
         return []
@@ -516,15 +529,26 @@ def datasets() -> dict[str, dict[str, str] | None]:
 def download_dataset(
     dataset_name: str,
     run_id: str | None = Query(None, max_length=80, pattern=r"^[A-Za-z0-9_-]+$"),
-) -> FileResponse:
+) -> Response:
     allowed_datasets = set(DATASET_NAMES.values())
     if dataset_name not in allowed_datasets:
         raise HTTPException(status_code=404, detail="Dataset not found.")
     selected_run = run_id or latest_run_id()
     path = latest_processed_file(dataset_name, run_id=selected_run)
-    if path is None:
-        raise HTTPException(status_code=404, detail="Dataset not found for this run.")
-    return FileResponse(path, media_type="text/csv", filename=path.name)
+    if path is not None:
+        return FileResponse(path, media_type="text/csv", filename=path.name)
+    if settings.read_from_postgres and selected_run:
+        warehouse_data = load_warehouse_dataset(dataset_name, selected_run)
+        if not warehouse_data.empty:
+            csv_buffer = StringIO()
+            warehouse_data.to_csv(csv_buffer, index=False)
+            filename = f"{dataset_name}_{selected_run}.csv"
+            return StreamingResponse(
+                iter([csv_buffer.getvalue()]),
+                media_type="text/csv",
+                headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            )
+    raise HTTPException(status_code=404, detail="Dataset not found for this run.")
 
 
 @app.get("/role-families")

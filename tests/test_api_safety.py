@@ -22,7 +22,10 @@ class ApiSafetyTests(unittest.TestCase):
                 settings.processed_dir = Path(temp_dir)
                 path = settings.processed_dir / f"{dataset}_{run_id}.csv"
                 path.write_text("title\nData Engineer\n", encoding="utf-8")
-                with patch("src.analytics.model.latest_completed_run_id", return_value=run_id):
+                with (
+                    patch("src.analytics.model.settings.read_from_postgres", False),
+                    patch("src.analytics.model.latest_completed_run_id", return_value=run_id),
+                ):
                     catalog = latest_dataset_catalog()
         finally:
             settings.processed_dir = original_processed_dir

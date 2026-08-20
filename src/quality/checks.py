@@ -321,7 +321,8 @@ def _skill_gap_support_check(skill_gap_df: pd.DataFrame | None) -> dict[str, obj
     supply = pd.to_numeric(skill_gap_df.get("course_supply"), errors="coerce").fillna(0)
     supported = int(((demand + supply) >= 3).sum())
     unsupported = int(len(skill_gap_df) - supported)
-    status = "pass" if supported >= 3 else "warning"
+    coverage = supported / len(skill_gap_df)
+    status = "pass" if coverage >= 0.75 else "warning"
     return _result(
         "skill_gaps",
         "skill_gap_support",
@@ -329,7 +330,7 @@ def _skill_gap_support_check(skill_gap_df: pd.DataFrame | None) -> dict[str, obj
         "high",
         len(skill_gap_df),
         unsupported,
-        f"{supported} skill-gap rows have at least 3 supporting records across demand and supply.",
+        f"{supported} of {len(skill_gap_df)} skill-gap rows ({coverage:.1%}) have at least 3 supporting records across demand and supply.",
     )
 
 

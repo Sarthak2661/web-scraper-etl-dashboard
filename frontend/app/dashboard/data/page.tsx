@@ -11,7 +11,7 @@ export default async function DataAndMethodologyPage() {
     apiGetSafe<Run[]>("/runs?limit=100", []),
   ]);
   const passing = checks.filter((item) => item.status === "pass").length;
-  const failedRecords = checks.reduce((total, item) => total + item.failed_count, 0);
+  const lowEvidenceRows = checks.find((item) => item.check_name === "skill_gap_support")?.failed_count ?? 0;
 
   return (
     <>
@@ -19,7 +19,7 @@ export default async function DataAndMethodologyPage() {
       <div className="metric-grid four">
         <MetricCard label="Active sources" value={String(sources.length)} detail="Present in the latest completed run" help="A source can be live, curated, fallback, or test-only." icon={Database} tone="blue" />
         <MetricCard label="Checks passed" value={`${passing}/${checks.length}`} detail="Latest validation report" help="High-severity failures can block warehouse loading." icon={ShieldCheck} tone="green" />
-        <MetricCard label="Failing records" value={String(failedRecords)} detail="Across the latest checks" help="Invalid records can be quarantined instead of loaded into PostgreSQL." icon={Activity} tone="amber" />
+        <MetricCard label="Low-evidence skill rows" value={String(lowEvidenceRows)} detail="Fewer than 3 supporting records" help="These rows remain visible for exploration but should not be treated as strong market signals." icon={Activity} tone="amber" />
         <MetricCard label="Completed runs" value={String(runs.length)} detail="Available pipeline history" help="Comparable scheduled runs are required before interpreting trends." icon={BookOpen} tone="cyan" />
       </div>
 

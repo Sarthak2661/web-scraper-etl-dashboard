@@ -13,6 +13,15 @@ from src.config.settings import settings
 
 SCHEMA_NAME = "market_intel"
 
+WAREHOUSE_DATASETS = {
+    "job_postings_clean": "job_postings",
+    "course_listings_clean": "course_listings",
+    "skill_gap_summary": "skill_gap_summary",
+    "skill_trend_history": "skill_trend_history",
+    "certification_recommendations": "certification_recommendations",
+    "quality_summary": "quality_checks",
+}
+
 
 DDL_STATEMENTS = (
     f"CREATE SCHEMA IF NOT EXISTS {SCHEMA_NAME};",
@@ -210,6 +219,36 @@ DDL_STATEMENTS = (
     f"ALTER TABLE {SCHEMA_NAME}.skill_trend_history ADD COLUMN IF NOT EXISTS city TEXT;",
     f"ALTER TABLE {SCHEMA_NAME}.skill_trend_history ADD COLUMN IF NOT EXISTS salary_currency TEXT;",
     f"ALTER TABLE {SCHEMA_NAME}.certification_recommendations ADD COLUMN IF NOT EXISTS role_families TEXT;",
+    f"""
+    CREATE TABLE IF NOT EXISTS {SCHEMA_NAME}.pipeline_runs (
+        run_id TEXT PRIMARY KEY,
+        run_timestamp TIMESTAMPTZ NOT NULL,
+        job_records INT,
+        course_records INT,
+        unique_skills INT,
+        trend_rows INT,
+        top_opportunity_skill TEXT,
+        postgres TEXT,
+        quality_gate TEXT,
+        loaded_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS {SCHEMA_NAME}.source_runs (
+        run_id TEXT NOT NULL,
+        source_name TEXT NOT NULL,
+        source_type TEXT NOT NULL,
+        status TEXT,
+        record_count INT,
+        started_at TIMESTAMPTZ,
+        completed_at TIMESTAMPTZ,
+        duration_ms INT,
+        error_type TEXT,
+        error_message TEXT,
+        loaded_at TIMESTAMPTZ DEFAULT NOW(),
+        PRIMARY KEY (run_id, source_name, source_type)
+    );
+    """,
 )
 
 
@@ -221,6 +260,8 @@ def load_pipeline_outputs(
     skill_trend_df: pd.DataFrame,
     certification_df: pd.DataFrame,
     quality_df: pd.DataFrame,
+    pipeline_run_df: pd.DataFrame | None = None,
+    source_runs_df: pd.DataFrame | None = None,
 ) -> None:
     if not settings.db_url:
         raise RuntimeError("MARKET_INTEL_DB_URL is required when MARKET_INTEL_LOAD_TO_POSTGRES=true.")
@@ -236,6 +277,118 @@ def load_pipeline_outputs(
             _insert_dataframe(cur, f"{SCHEMA_NAME}.skill_trend_history", None, skill_trend_df)
             _insert_dataframe(cur, f"{SCHEMA_NAME}.certification_recommendations", run_id, certification_df)
             _insert_dataframe(cur, f"{SCHEMA_NAME}.quality_checks", run_id, quality_df)
+            if pipeline_run_df is not None:
+                _insert_dataframe(cur, f"{SCHEMA_NAME}.pipeline_runs", None, pipeline_run_df)
+            if source_runs_df is not None:
+                _insert_dataframe(cur, f"{SCHEMA_NAME}.source_runs", None, source_runs_df)
+
+
+def latest_warehouse_run_id() -> str | None:
+    if not settings.db_url:
+        return None
+    try:
+        with psycopg2.connect(settings.db_url) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT run_id FROM {SCHEMA_NAME}.pipeline_runs ORDER BY run_timestamp DESC LIMIT 1"
+                )
+                row = cur.fetchone()
+    except psycopg2.Error:
+        return None
+    return str(row[0]) if row else None
+
+
+def load_latest_warehouse_outputs() -> dict[str, pd.DataFrame]:
+    run_id = latest_warehouse_run_id()
+    if not settings.db_url or not run_id:
+        return {}
+
+    output_names = {
+        "jobs": "job_postings_clean",
+        "courses": "course_listings_clean",
+        "skill_gaps": "skill_gap_summary",
+        "skill_trends": "skill_trend_history",
+        "certifications": "certification_recommendations",
+        "quality": "quality_summary",
+    }
+    try:
+        with psycopg2.connect(settings.db_url) as conn:
+            return {
+                output_name: _query_dataframe(
+                    conn,
+                    f"SELECT * FROM {SCHEMA_NAME}.{WAREHOUSE_DATASETS[dataset_name]} WHERE run_id = %s",
+                    (run_id,),
+                )
+                for output_name, dataset_name in output_names.items()
+            }
+    except psycopg2.Error:
+        return {}
+
+
+def load_warehouse_trend_history() -> pd.DataFrame:
+    if not settings.db_url:
+        return pd.DataFrame()
+    try:
+        with psycopg2.connect(settings.db_url) as conn:
+            return _query_dataframe(
+                conn,
+                f"SELECT * FROM {SCHEMA_NAME}.skill_trend_history ORDER BY run_timestamp",
+            )
+    except psycopg2.Error:
+        return pd.DataFrame()
+
+
+def load_warehouse_run_history(limit: int) -> pd.DataFrame:
+    if not settings.db_url:
+        return pd.DataFrame()
+    try:
+        with psycopg2.connect(settings.db_url) as conn:
+            return _query_dataframe(
+                conn,
+                f"SELECT * FROM {SCHEMA_NAME}.pipeline_runs ORDER BY run_timestamp DESC LIMIT %s",
+                (limit,),
+            )
+    except psycopg2.Error:
+        return pd.DataFrame()
+
+
+def load_warehouse_source_runs(limit: int, run_id: str | None = None) -> pd.DataFrame:
+    if not settings.db_url:
+        return pd.DataFrame()
+    where_clause = "WHERE run_id = %s" if run_id else ""
+    params: tuple[Any, ...] = (run_id, limit) if run_id else (limit,)
+    try:
+        with psycopg2.connect(settings.db_url) as conn:
+            return _query_dataframe(
+                conn,
+                f"SELECT * FROM {SCHEMA_NAME}.source_runs {where_clause} ORDER BY completed_at DESC LIMIT %s",
+                params,
+            )
+    except psycopg2.Error:
+        return pd.DataFrame()
+
+
+def load_warehouse_dataset(dataset_name: str, run_id: str) -> pd.DataFrame:
+    table_name = WAREHOUSE_DATASETS.get(dataset_name)
+    if not settings.db_url or table_name is None:
+        return pd.DataFrame()
+    try:
+        with psycopg2.connect(settings.db_url) as conn:
+            return _query_dataframe(
+                conn,
+                f"SELECT * FROM {SCHEMA_NAME}.{table_name} WHERE run_id = %s",
+                (run_id,),
+            )
+    except psycopg2.Error:
+        return pd.DataFrame()
+
+
+def _query_dataframe(conn, sql: str, params: tuple[Any, ...] = ()) -> pd.DataFrame:
+    with conn.cursor() as cur:
+        cur.execute(sql, params)
+        rows = cur.fetchall()
+        columns = [column.name for column in cur.description]
+    return pd.DataFrame(rows, columns=columns)
 
 
 def _insert_dataframe(cur, table_name: str, run_id: str | None, df: pd.DataFrame) -> None:

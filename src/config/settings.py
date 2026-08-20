@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     )
 
     db_url: str | None = None
+    read_from_postgres: bool = False
     user_agent: str = "JobMarketSkillGapBot/0.1"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     raw_dir: Path = PROJECT_ROOT / "data" / "raw"

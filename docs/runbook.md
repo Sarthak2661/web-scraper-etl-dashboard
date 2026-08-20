@@ -178,6 +178,23 @@ docker compose --profile analytics run --rm dbt build
 
 Without these matching values, the pipeline can load Windows PostgreSQL while dbt tests the isolated Docker database.
 
+## Persistent Hosted History
+
+Do not run `pipeline.py` as part of the hosted web service's start command. A restart-based pipeline creates isolated snapshots and does not provide dependable daily history.
+
+1. Create a managed PostgreSQL database that both GitHub Actions and the hosted API can reach.
+2. Add its connection string to the repository Actions secret `MARKET_INTEL_DB_URL`.
+3. Add optional `MARKET_INTEL_ADZUNA_APP_ID` and `MARKET_INTEL_ADZUNA_APP_KEY` secrets for Adzuna coverage.
+4. In GitHub Actions, run **Daily market snapshot** once. It will continue on its daily UTC schedule.
+5. Configure the hosted API with the same `MARKET_INTEL_DB_URL` and `MARKET_INTEL_READ_FROM_POSTGRES=true`.
+6. Use this web-service start command:
+
+```text
+uvicorn api.main:app --host 0.0.0.0 --port $PORT
+```
+
+Verify `/runs` contains more than one durable run after the second scheduled execution. `/source-runs` should also show connector status, duration, row count, and errors for each run.
+
 ## Quick QA Checklist
 
 - `python -m unittest discover -s tests`

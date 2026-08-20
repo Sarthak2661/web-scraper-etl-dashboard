@@ -1,0 +1,54 @@
+name: Daily market snapshot
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skillsync-daily-market-snapshot
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    name: Collect and persist market snapshot
+    runs-on: ubuntu-latest
+    env:
+      MARKET_INTEL_DB_URL: ${{ secrets.MARKET_INTEL_DB_URL }}
+      MARKET_INTEL_LOAD_TO_POSTGRES: "true"
+      MARKET_INTEL_JOB_SOURCE_MODE: job_apis
+      MARKET_INTEL_COURSE_SOURCE_MODE: official_live
+      MARKET_INTEL_CERTIFICATION_SOURCE_MODE: curated
+      MARKET_INTEL_ADZUNA_APP_ID: ${{ secrets.MARKET_INTEL_ADZUNA_APP_ID }}
+      MARKET_INTEL_ADZUNA_APP_KEY: ${{ secrets.MARKET_INTEL_ADZUNA_APP_KEY }}
+      MARKET_INTEL_ADZUNA_COUNTRIES: us,gb,de,in
+      MARKET_INTEL_GITHUB_TOKEN: ${{ github.token }}
+      MARKET_INTEL_SCHEDULER_RUN_ON_START: "false"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Explain missing warehouse configuration
+        if: env.MARKET_INTEL_DB_URL == ''
+        run: echo "Add MARKET_INTEL_DB_URL as a repository Actions secret to persist daily snapshots."
+
+      - name: Run daily pipeline
+        if: env.MARKET_INTEL_DB_URL != ''
+        run: python pipeline.py
+
+      - name: Verify completed snapshot
+        if: env.MARKET_INTEL_DB_URL != ''
+        run: python scripts/smoke_check.py

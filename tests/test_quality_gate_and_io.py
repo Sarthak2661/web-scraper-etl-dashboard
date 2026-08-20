@@ -148,6 +148,10 @@ class QualityGateTests(unittest.TestCase):
 
         self.assertEqual(status, "loaded")
         load_outputs.assert_called_once()
+        call_kwargs = load_outputs.call_args.kwargs
+        self.assertEqual(call_kwargs["pipeline_run_df"].loc[0, "run_id"], "run-1")
+        self.assertEqual(call_kwargs["pipeline_run_df"].loc[0, "postgres"], "loaded")
+        self.assertTrue(call_kwargs["source_runs_df"].empty)
 
 
 class ConcurrentIoTests(unittest.TestCase):

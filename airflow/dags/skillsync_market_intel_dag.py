@@ -62,6 +62,7 @@ def postgres_load_task(**context) -> str:
         certification_path=transformed["certification_recommendations"],
         quality_path=quality["quality_summary"],
         run_id=ingested["run_id"],
+        source_run_log_path=ingested["source_run_log"],
     )
     write_run_log_from_paths(
         run_id=ingested["run_id"],

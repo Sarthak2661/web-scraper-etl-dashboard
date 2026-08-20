@@ -52,6 +52,7 @@ def run_pipeline() -> dict[str, str]:
         certification_path=transformed["certification_recommendations"],
         quality_path=quality["quality_summary"],
         run_id=run_id,
+        source_run_log_path=ingested["source_run_log"],
     )
 
     outputs = {

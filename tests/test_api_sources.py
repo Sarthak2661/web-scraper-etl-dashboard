@@ -10,6 +10,7 @@ import pandas as pd
 from src.analytics.model import (
     filter_courses,
     filter_jobs,
+    load_latest_outputs,
     load_trend_history,
     normalize_trend_roles,
     source_summary,
@@ -19,6 +20,28 @@ from src.etl.transform import build_skill_gap_summary
 
 
 class SourceSummaryTests(unittest.TestCase):
+    @patch("src.analytics.model.load_latest_warehouse_outputs")
+    def test_latest_outputs_prefer_warehouse_when_enabled(self, load_warehouse) -> None:
+        warehouse_outputs = {"jobs": pd.DataFrame([{"title": "Warehouse role"}])}
+        load_warehouse.return_value = warehouse_outputs
+
+        with patch("src.analytics.model.settings.read_from_postgres", True):
+            outputs = load_latest_outputs()
+
+        self.assertIs(outputs, warehouse_outputs)
+
+    @patch("api.main.load_warehouse_source_runs")
+    def test_source_run_history_prefers_warehouse_when_enabled(self, load_warehouse_runs) -> None:
+        load_warehouse_runs.return_value = pd.DataFrame(
+            [{"run_id": "hosted-run", "source_name": "arbeitnow_jobs", "status": "success"}]
+        )
+
+        with patch("api.main.settings.read_from_postgres", True):
+            records = source_run_history(limit=20, run_id=None)
+
+        self.assertEqual(records[0]["run_id"], "hosted-run")
+        load_warehouse_runs.assert_called_once_with(20, run_id=None)
+
     @patch("src.analytics.model.completed_run_ids", return_value={"complete"})
     @patch("src.analytics.model.read_all_dataframes")
     def test_trend_history_excludes_unfinished_runs(self, read_history, _completed_runs) -> None:
@@ -29,7 +52,8 @@ class SourceSummaryTests(unittest.TestCase):
             ]
         )
 
-        trends = load_trend_history()
+        with patch("src.analytics.model.settings.read_from_postgres", False):
+            trends = load_trend_history()
 
         self.assertEqual(trends["run_id"].tolist(), ["complete"])
 

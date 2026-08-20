@@ -13,6 +13,12 @@ from src.etl.io import (
     read_all_dataframes,
     read_latest_dataframe,
 )
+from src.config.settings import settings
+from src.warehouse.postgres import (
+    latest_warehouse_run_id,
+    load_latest_warehouse_outputs,
+    load_warehouse_trend_history,
+)
 
 
 DATASET_NAMES = {
@@ -34,6 +40,10 @@ LEGACY_ROLE_CATEGORIES = {
 
 
 def load_latest_outputs() -> dict[str, pd.DataFrame]:
+    if settings.read_from_postgres:
+        warehouse_outputs = load_latest_warehouse_outputs()
+        if warehouse_outputs:
+            return warehouse_outputs
     run_id = latest_completed_run_id()
     return {
         name: read_latest_dataframe(dataset, run_id=run_id)
@@ -42,6 +52,10 @@ def load_latest_outputs() -> dict[str, pd.DataFrame]:
 
 
 def load_trend_history() -> pd.DataFrame:
+    if settings.read_from_postgres:
+        warehouse_trends = load_warehouse_trend_history()
+        if not warehouse_trends.empty:
+            return normalize_trend_roles(warehouse_trends)
     trends = read_all_dataframes(DATASET_NAMES["skill_trends"])
     completed_runs = completed_run_ids()
     if completed_runs and "run_id" in trends:
@@ -65,6 +79,10 @@ def normalize_trend_roles(trends: pd.DataFrame) -> pd.DataFrame:
 
 
 def latest_run_id() -> str | None:
+    if settings.read_from_postgres:
+        warehouse_run_id = latest_warehouse_run_id()
+        if warehouse_run_id:
+            return warehouse_run_id
     completed_run = latest_completed_run_id()
     if completed_run:
         return completed_run
@@ -86,6 +104,16 @@ def latest_dataset_paths() -> dict[str, str | None]:
 
 def latest_dataset_catalog() -> dict[str, dict[str, str] | None]:
     run_id = latest_run_id()
+    if settings.read_from_postgres and latest_warehouse_run_id() == run_id and run_id:
+        return {
+            dataset: {
+                "dataset": dataset,
+                "run_id": run_id,
+                "filename": f"{dataset}_{run_id}.csv",
+                "download_url": f"/datasets/{dataset}/download?run_id={run_id}",
+            }
+            for dataset in DATASET_NAMES.values()
+        }
     return {
         dataset: (
             {

@@ -235,6 +235,7 @@ MARKET_INTEL_COURSE_SOURCE_MODE=hybrid
 MARKET_INTEL_CERTIFICATION_SOURCE_MODE=curated
 MARKET_INTEL_COURSE_SOURCE_LIMIT=200
 MARKET_INTEL_LOAD_TO_POSTGRES=false
+MARKET_INTEL_READ_FROM_POSTGRES=false
 ```
 
 Optional live integrations:
@@ -266,6 +267,19 @@ The dashboard provides country, city, and annual salary filters for India, the U
 Salary ranges stay in the posting's local currency (`INR`, `USD`, `GBP`, `EUR`, or `AED`). Select a country before applying a salary band. SkillSync does not perform exchange-rate or purchasing-power conversion, so it does not rank salaries across currencies.
 
 Country selectors also show sample confidence. Fewer than 10 retained postings are marked `demo only`; larger samples progress through `limited`, `directional`, and `broader` labels. These labels describe collected sample size, not statistical representativeness.
+
+## Persistent Public History
+
+The local application reads CSV snapshots by default. A hosted deployment should use a managed PostgreSQL database so run history survives restarts and can be shared by the scheduled pipeline and read-only API.
+
+1. Create a managed PostgreSQL database and save its connection string as the GitHub Actions secret `MARKET_INTEL_DB_URL`.
+2. Optionally add `MARKET_INTEL_ADZUNA_APP_ID` and `MARKET_INTEL_ADZUNA_APP_KEY` as Actions secrets. Arbeitnow, Remotive, and HN do not require keys.
+3. Open GitHub Actions and manually run **Daily market snapshot** once. The workflow then runs every day at 02:17 UTC using live job APIs and official learning sources.
+4. Give the hosted FastAPI service the same database URL and set `MARKET_INTEL_READ_FROM_POSTGRES=true`.
+5. Start the hosted API with only `uvicorn api.main:app --host 0.0.0.0 --port $PORT`. Do not run `pipeline.py` in the web-service start command.
+6. Confirm `/runs`, `/source-runs`, and `/skill-trends` show persisted warehouse data before reconnecting or redeploying the frontend.
+
+The scheduled workflow skips cleanly when `MARKET_INTEL_DB_URL` is not configured, so forks do not fail immediately. Local CSV mode remains available by leaving `MARKET_INTEL_READ_FROM_POSTGRES=false`.
 
 ## PostgreSQL, dbt, And Power BI
 

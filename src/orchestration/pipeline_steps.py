@@ -152,6 +152,7 @@ def load_postgres_if_enabled(
     certification_path: str,
     quality_path: str,
     run_id: str,
+    source_run_log_path: str | None = None,
 ) -> str:
     if not settings.load_to_postgres:
         return "skipped"
@@ -160,14 +161,35 @@ def load_postgres_if_enabled(
     if quality_gate_status(quality_df) == "blocked":
         return "blocked_quality_gate"
 
+    jobs_df = pd.read_csv(clean_jobs_path)
+    courses_df = pd.read_csv(clean_courses_path)
+    skill_gap_df = pd.read_csv(skill_gap_path)
+    skill_trend_df = pd.read_csv(skill_trend_path)
+    pipeline_run_df = pd.DataFrame(
+        [
+            _build_run_log_row(
+                run_id,
+                jobs_df,
+                courses_df,
+                skill_gap_df,
+                skill_trend_df,
+                warehouse_status="loaded",
+                gate_status="passed",
+            )
+        ]
+    )
+    source_runs_df = _source_runs_for_run(source_run_log_path, run_id)
+
     load_pipeline_outputs(
         run_id=run_id,
-        jobs_df=pd.read_csv(clean_jobs_path),
-        courses_df=pd.read_csv(clean_courses_path),
-        skill_gap_df=pd.read_csv(skill_gap_path),
-        skill_trend_df=pd.read_csv(skill_trend_path),
+        jobs_df=jobs_df,
+        courses_df=courses_df,
+        skill_gap_df=skill_gap_df,
+        skill_trend_df=skill_trend_df,
         certification_df=pd.read_csv(certification_path),
         quality_df=quality_df,
+        pipeline_run_df=pipeline_run_df,
+        source_runs_df=source_runs_df,
     )
     return "loaded"
 
@@ -190,18 +212,51 @@ def write_run_log_from_paths(
     skill_gap_df = pd.read_csv(skill_gap_path)
     skill_trend_df = pd.read_csv(skill_trend_path)
 
-    row = {
+    row = _build_run_log_row(
+        run_id,
+        jobs_df,
+        courses_df,
+        skill_gap_df,
+        skill_trend_df,
+        warehouse_status,
+        quality_gate_status,
+    )
+    append_dataframe(pd.DataFrame([row]), path)
+
+
+def _build_run_log_row(
+    run_id: str,
+    jobs_df: pd.DataFrame,
+    courses_df: pd.DataFrame,
+    skill_gap_df: pd.DataFrame,
+    skill_trend_df: pd.DataFrame,
+    warehouse_status: str,
+    gate_status: str,
+) -> dict[str, object]:
+    return {
         "run_id": run_id,
         "run_timestamp": pd.Timestamp.now(tz="UTC").isoformat(),
         "job_records": len(jobs_df),
         "course_records": len(courses_df),
         "unique_skills": skill_gap_df["skill"].nunique() if "skill" in skill_gap_df else 0,
         "trend_rows": len(skill_trend_df),
-        "top_opportunity_skill": skill_gap_df.iloc[0]["skill"] if not skill_gap_df.empty else None,
+        "top_opportunity_skill": (
+            skill_gap_df.iloc[0]["skill"]
+            if not skill_gap_df.empty and "skill" in skill_gap_df
+            else None
+        ),
         "postgres": warehouse_status,
-        "quality_gate": quality_gate_status,
+        "quality_gate": gate_status,
     }
-    append_dataframe(pd.DataFrame([row]), path)
+
+
+def _source_runs_for_run(path: str | None, run_id: str) -> pd.DataFrame:
+    if not path or not Path(path).exists():
+        return pd.DataFrame()
+    source_runs = pd.read_csv(path)
+    if "run_id" not in source_runs:
+        return pd.DataFrame()
+    return source_runs[source_runs["run_id"].astype(str) == run_id].copy()
 
 
 def read_raw_records(path: str | Path) -> list[RawRecord]:

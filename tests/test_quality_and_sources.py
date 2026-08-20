@@ -6,7 +6,12 @@ import pandas as pd
 from src.analytics.source_confidence import SOURCE_VIEW_OPTIONS, confidence_for_source, filter_by_sources, filter_trends
 from src.etl.transform import build_skill_gap_summary, normalize_course_listings, normalize_job_postings
 from src.ingestion.base import RawRecord
-from src.quality.checks import _duplicate_urls, _trusted_url_domains, summarize_quality
+from src.quality.checks import (
+    _duplicate_urls,
+    _skill_gap_support_check,
+    _trusted_url_domains,
+    summarize_quality,
+)
 
 class SourceConfidenceTests(unittest.TestCase):
     def test_source_confidence_mapping(self):
@@ -65,6 +70,37 @@ class SourceConfidenceTests(unittest.TestCase):
         self.assertEqual(courses.loc[0, "source_confidence"], "live_verified")
 
 class QualityCheckTests(unittest.TestCase):
+    def test_skill_gap_support_warns_below_coverage_threshold(self):
+        gaps = pd.DataFrame(
+            [
+                {"job_demand": 3, "course_supply": 0},
+                {"job_demand": 2, "course_supply": 1},
+                {"job_demand": 1, "course_supply": 0},
+                {"job_demand": 0, "course_supply": 1},
+            ]
+        )
+
+        result = _skill_gap_support_check(gaps)
+
+        self.assertEqual(result["status"], "warning")
+        self.assertEqual(result["failed_count"], 2)
+        self.assertIn("50.0%", result["message"])
+
+    def test_skill_gap_support_passes_at_coverage_threshold(self):
+        gaps = pd.DataFrame(
+            [
+                {"job_demand": 3, "course_supply": 0},
+                {"job_demand": 2, "course_supply": 1},
+                {"job_demand": 1, "course_supply": 2},
+                {"job_demand": 0, "course_supply": 1},
+            ]
+        )
+
+        result = _skill_gap_support_check(gaps)
+
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["failed_count"], 1)
+
     def test_quality_checks_include_source_confidence(self):
         jobs = pd.DataFrame(
             [
